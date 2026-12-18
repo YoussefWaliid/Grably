@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - '**.md'
       - '.github/ISSUE_TEMPLATE/**'
+      - 'public/**'
   workflow_dispatch:
 
 permissions:
@@ -35,6 +36,13 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
 
       - name: Compute next version and release notes
         id: version
@@ -72,8 +80,6 @@ jobs:
           else
             VERSION_CODE="$COMPUTED_CODE"
           fi
-
-          # Ensure strictly higher than any tag count fallback
           if [ "$VERSION_CODE" -lt 1 ]; then
             VERSION_CODE=1
           fi
@@ -82,11 +88,11 @@ jobs:
           NOTES_FILE="$RUNNER_TEMP/release_notes.md"
           if [ -n "$PREV_TAG" ]; then
             git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" \
-              | grep -vE '\[skip ci\]|Merge pull request|Merge branch' \
+              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)' \
               | head -n 8 > "$NOTES_FILE" || true
           else
             git log -n 6 --no-merges --pretty=format:"- %s" \
-              | grep -vE '\[skip ci\]|Merge pull request|Merge branch' > "$NOTES_FILE" || true
+              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)' > "$NOTES_FILE" || true
           fi
 
           if [ ! -s "$NOTES_FILE" ]; then
@@ -104,57 +110,68 @@ jobs:
         env:
           github_run_number: ${{ github.run_number }}
 
-      - name: Decode permanent signing keystore
+      - name: Prepare signing keystore
+        id: signing
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Missing KEYSTORE_BASE64 repository secret."
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            test -s "$GITHUB_WORKSPACE/my-upload-key.jks"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Using permanent release keystore from GitHub Secrets."
+          elif [ -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
+            tr -d '\r\n ' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 -d > "$GITHUB_WORKSPACE/debug.keystore"
+            test -s "$GITHUB_WORKSPACE/debug.keystore"
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning::KEYSTORE_BASE64/passwords not set yet; using fixed repository keystore (debug.keystore.base64) for consistent signing until custom secrets are added."
+          else
+            echo "::error::Missing KEYSTORE_BASE64, KEYSTORE_PASSWORD, or KEY_PASSWORD secret and no fallback keystore found."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
-          test -s "$GITHUB_WORKSPACE/my-upload-key.jks"
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew || true
 
-      - name: Build signed universal release APK
+      - name: Build signed universal APK
+        id: apk
         shell: bash
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           UPDATE_API_URL: https://api.github.com/repos/${{ github.repository }}/releases/latest
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleRelease \
+          if [ "$SIGNING_MODE" = "release" ]; then
+            TASK=":app:assembleRelease"
+            APK_DIR="app/build/outputs/apk/release"
+          else
+            TASK=":app:assembleDebug"
+            APK_DIR="app/build/outputs/apk/debug"
+          fi
+
+          ./gradlew "$TASK" \
             -PVERSION_NAME="$VERSION_NAME" \
             -PVERSION_CODE="$VERSION_CODE" \
             -PUPDATE_API_URL="$UPDATE_API_URL" \
             --no-daemon
 
-          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
+          APK_SRC=$(find "$APK_DIR" -name "*.apk" | head -n1)
           if [ -z "$APK_SRC" ]; then
-            echo "::error::No release APK found."
+            echo "::error::No APK found in $APK_DIR."
             exit 1
           fi
           OUT_APK="velo-v${VERSION_NAME}.apk"
           cp "$APK_SRC" "$OUT_APK"
-          echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
-
-      - name: Rename and stage release APK
-        id: apk
-        shell: bash
-        env:
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-        run: |
-          set -euo pipefail
-          OUT_APK="velo-v${VERSION_NAME}.apk"
           test -s "$OUT_APK"
           echo "path=$OUT_APK" >> "$GITHUB_OUTPUT"
 
@@ -183,6 +200,6 @@ jobs:
             --notes-file "$RUNNER_TEMP/release_notes.md" \
             --latest
 
-      - name: Clean up temporary keystore
+      - name: Clean up temporary keystores
         if: always()
-        run: rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
+        run: rm -f "$GITHUB_WORKSPACE/my-upload-key.jks" "$GITHUB_WORKSPACE/debug.keystore"
