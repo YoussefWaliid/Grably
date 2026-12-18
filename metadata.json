@@ -1,0 +1,6 @@
+{
+  "name": "Velo",
+  "description": "Lightweight Android media downloader and built-in player with background audio, PiP video, and seamless in-app updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

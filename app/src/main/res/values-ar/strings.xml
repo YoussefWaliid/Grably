@@ -1,0 +1,160 @@
+<resources>
+    <string name="app_name">Velo</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_downloads">التنزيلات</string>
+    <string name="nav_library">المكتبة</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_close">إغلاق</string>
+
+    <!-- Home -->
+    <string name="home_headline">احفظ وشغّل\nأي وسائط ببساطة.</string>
+    <string name="home_subtitle">الصق رابطاً أدناه أو شارك مباشرة من أي تطبيق.</string>
+    <string name="url_input_hint">الصق رابط فيديو أو صوت</string>
+    <string name="action_paste">لصق</string>
+    <string name="action_clear">مسح</string>
+    <string name="action_fetch">جلب الجودات</string>
+    <string name="action_fetching">جارٍ تحليل الرابط…</string>
+    <string name="clipboard_detected_title">تم نسخ رابط إلى الحافظة</string>
+    <string name="clipboard_detected_action">تنزيل</string>
+    <string name="clipboard_dismiss">تجاهل</string>
+    <string name="home_recent_title">أحدث التنزيلات</string>
+    <string name="home_view_all">عرض الكل</string>
+    <string name="home_tip_share_title">مشاركة سريعة</string>
+    <string name="home_tip_share_desc">اضغط مشاركة في أي تطبيق واختر Velo للتنزيل الفوري.</string>
+    <string name="home_tip_audio_title">وضع الصوت</string>
+    <string name="home_tip_audio_desc">استخرج MP3 أو M4A حتى 320 كيلوبت/ث مع تشغيل بالخلفية.</string>
+    <string name="home_tip_offline_title">مشغل مدمج</string>
+    <string name="home_tip_offline_desc">شاهد بوضع صورة داخل صورة أو استمع مع تحكم شاشة القفل.</string>
+
+    <!-- Format selector -->
+    <string name="sheet_tab_video">فيديو</string>
+    <string name="sheet_tab_audio">صوت فقط</string>
+    <string name="sheet_start_download">تنزيل %1$s</string>
+    <string name="sheet_best_quality">موصى به</string>
+    <string name="sheet_estimated_size">~%1$s</string>
+    <string name="sheet_audio_format_label">الصيغة</string>
+    <string name="sheet_audio_quality_label">الجودة</string>
+    <string name="sheet_unknown_channel">مصدر وسائط</string>
+    <string name="sheet_download_started">أُضيف إلى التنزيلات</string>
+
+    <!-- Downloads -->
+    <string name="downloads_title">التنزيلات</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_active">النشطة</string>
+    <string name="filter_completed">المكتملة</string>
+    <string name="filter_video">فيديو</string>
+    <string name="filter_audio">صوت</string>
+    <string name="status_queued">في الانتظار</string>
+    <string name="status_downloading">جارٍ التنزيل</string>
+    <string name="status_processing">جارٍ الحفظ…</string>
+    <string name="status_paused">متوقف مؤقتاً</string>
+    <string name="status_completed">محفوظ</string>
+    <string name="status_failed">فشل</string>
+    <string name="status_cancelled">ملغي</string>
+    <string name="status_retrying">إعادة المحاولة…</string>
+    <string name="action_pause">إيقاف</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_retry">إعادة</string>
+    <string name="action_play">تشغيل</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_remove">إزالة</string>
+    <string name="action_clear_history">مسح المكتملة</string>
+    <string name="downloads_empty_title">لا توجد تنزيلات بعد</string>
+    <string name="downloads_empty_desc">الصق رابطاً في الرئيسية لبدء أول تنزيل.</string>
+    <string name="downloads_speed_eta">%1$s · المتبقي %2$s</string>
+    <string name="downloads_saved_video">محفوظ في Downloads/Velo</string>
+    <string name="downloads_saved_audio">محفوظ في Music/Velo</string>
+
+    <!-- Library -->
+    <string name="library_title">المكتبة</string>
+    <string name="library_search_hint">ابحث في ملفاتك</string>
+    <string name="library_empty_title">مكتبتك فارغة</string>
+    <string name="library_empty_desc">ستظهر الفيديوهات والصوتيات المكتملة هنا تلقائياً.</string>
+    <string name="library_sort_newest">الأحدث</string>
+    <string name="library_sort_name">الاسم</string>
+    <string name="library_sort_size">الحجم</string>
+    <string name="library_refresh">تحديث</string>
+    <string name="library_delete_confirm_title">حذف الملف؟</string>
+    <string name="library_delete_confirm_body">سيتم حذف هذا الملف نهائياً من ذاكرة الجهاز.</string>
+
+    <!-- Player -->
+    <string name="player_now_playing">قيد التشغيل</string>
+    <string name="player_speed">السرعة</string>
+    <string name="player_pip">صورة داخل صورة</string>
+    <string name="player_repeat_off">بدون تكرار</string>
+    <string name="player_repeat_one">تكرار المقطع</string>
+    <string name="player_play_pause">تشغيل أو إيقاف</string>
+    <string name="player_seek_back">ترجيع</string>
+    <string name="player_seek_forward">تقديم</string>
+    <string name="player_error">تعذر تشغيل هذا الملف.</string>
+    <string name="player_audio_subtitle">مقطع صوتي محفوظ</string>
+    <string name="player_fullscreen">تغيير أبعاد العرض</string>
+
+    <!-- Settings -->
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_section_appearance">المظهر</string>
+    <string name="settings_theme">السمة</string>
+    <string name="settings_theme_dark">داكن</string>
+    <string name="settings_theme_light">فاتح</string>
+    <string name="settings_theme_system">النظام</string>
+    <string name="settings_dynamic_color">الألوان الديناميكية</string>
+    <string name="settings_dynamic_color_desc">تطابق ألوان خلفية الشاشة في أندرويد 12+</string>
+    <string name="settings_section_downloads">التنزيلات</string>
+    <string name="settings_default_type">الوضع الافتراضي</string>
+    <string name="settings_video_quality">جودة الفيديو المفضلة</string>
+    <string name="settings_audio_format">صيغة الصوت المفضلة</string>
+    <string name="settings_audio_bitrate">جودة الصوت المفضلة</string>
+    <string name="settings_wifi_only">عبر Wi-Fi فقط</string>
+    <string name="settings_wifi_only_desc">إيقاف البدء التلقائي عند استخدام بيانات الهاتف</string>
+    <string name="settings_section_general">عام</string>
+    <string name="settings_clipboard_detect">كشف الحافظة تلقائياً</string>
+    <string name="settings_clipboard_detect_desc">عرض شريط سريع عند نسخ رابط وسائط</string>
+    <string name="settings_section_updates">التحديثات</string>
+    <string name="settings_auto_check">فحص تلقائي عند التشغيل</string>
+    <string name="settings_auto_check_desc">البحث بصمت عن إصدارات جديدة عند فتح التطبيق</string>
+    <string name="settings_check_updates">التحقق من التحديثات</string>
+    <string name="settings_current_version">الإصدار المثبت %1$s</string>
+    <string name="settings_section_about">حول التطبيق</string>
+    <string name="settings_about_engine">محرك الوسائط</string>
+    <string name="settings_about_engine_ready">جاهز</string>
+    <string name="settings_about_engine_loading">جارٍ التهيئة…</string>
+    <string name="settings_about_storage">مجلدات الحفظ</string>
+    <string name="settings_about_storage_desc">Downloads/Velo و Music/Velo</string>
+
+    <!-- Updater -->
+    <string name="update_checking">جارٍ التحقق من التحديثات…</string>
+    <string name="update_up_to_date">لديك أحدث إصدار</string>
+    <string name="update_available_title">يتوفر تحديث</string>
+    <string name="update_available_version">الإصدار %1$s</string>
+    <string name="update_whats_new">ما الجديد</string>
+    <string name="update_size">حجم الحزمة: %1$s</string>
+    <string name="update_now">تحديث الآن</string>
+    <string name="update_later">لاحقاً</string>
+    <string name="update_downloading">جارٍ تنزيل التحديث…</string>
+    <string name="update_launching_installer">جارٍ فتح المثبت…</string>
+    <string name="update_failed">تعذر التحقق من التحديث. حاول لاحقاً.</string>
+    <string name="update_download_failed">فشل التنزيل. تحقق من الاتصال وحاول مجدداً.</string>
+    <string name="update_unavailable">التحديث التلقائي غير مفعل في هذه النسخة.</string>
+    <string name="unknown_sources_title">السماح بتثبيت التحديثات</string>
+    <string name="unknown_sources_body">لتثبيت التحديث تلقائياً، اسمح لهذا التطبيق بتثبيت الحزم من الإعدادات. سيبدأ التثبيت فوراً عند عودتك.</string>
+    <string name="unknown_sources_allow">فتح الإعدادات</string>
+
+    <!-- Errors -->
+    <string name="error_invalid_link">يرجى إدخال رابط ويب صالح.</string>
+    <string name="error_no_internet">لا يوجد اتصال بالإنترنت. تحقق من الشبكة.</string>
+    <string name="error_extract_failed">تعذر جلب تفاصيل الوسائط لهذا الرابط.</string>
+    <string name="error_download_failed">فشل التنزيل. اضغط إعادة للمحاولة مجدداً.</string>
+    <string name="error_insufficient_storage">لا توجد مساحة تخزين كافية.</string>
+    <string name="error_engine_unavailable">محرك التنزيل لا يزال قيد التهيئة. حاول بعد قليل.</string>
+    <string name="error_wifi_only">أنت متصل ببيانات الهاتف. عطّل خيار Wi-Fi فقط من الإعدادات.</string>
+    <string name="error_generic">حدث خطأ ما. يرجى المحاولة مجدداً.</string>
+    <string name="error_notification_channel_downloads">التنزيلات</string>
+    <string name="error_notification_channel_downloads_desc">يعرض تقدم التنزيل وأزرار التحكم</string>
+    <string name="notification_channel_playback">تشغيل الوسائط</string>
+    <string name="notification_channel_playback_desc">عناصر التحكم في تشغيل الصوت والفيديو بالخلفية</string>
+</resources>
