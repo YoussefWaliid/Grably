@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
-    # Skip commits authored by the release bot itself to prevent infinite loops
+    # Skip bot commits to prevent infinite loops
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
 
     steps:
@@ -88,11 +88,11 @@ jobs:
           NOTES_FILE="$RUNNER_TEMP/release_notes.md"
           if [ -n "$PREV_TAG" ]; then
             git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" \
-              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)' \
+              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore' \
               | head -n 8 > "$NOTES_FILE" || true
           else
             git log -n 6 --no-merges --pretty=format:"- %s" \
-              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)' > "$NOTES_FILE" || true
+              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore' > "$NOTES_FILE" || true
           fi
 
           if [ ! -s "$NOTES_FILE" ]; then
@@ -116,58 +116,121 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
-            test -s "$GITHUB_WORKSPACE/my-upload-key.jks"
-            echo "mode=release" >> "$GITHUB_OUTPUT"
+
+          CI_KEYSTORE="$RUNNER_TEMP/ci-release.jks"
+          FALLBACK_KEYSTORE="$GITHUB_WORKSPACE/app/signing/release.jks"
+          FALLBACK_ALIAS="release-key"
+          FALLBACK_PASS="android123456"
+
+          align_alias_for_gradle() {
+            local ks="$1"
+            local store_pw="$2"
+            local key_pw="$3"
+            local requested_alias="$4"
+
+            # Keep app/build.gradle.kts signingConfigs untouched (expects keyAlias = "upload").
+            # Changing the alias on the temporary runner copy never alters the RSA key or SHA-256 fingerprint.
+            if keytool -list -keystore "$ks" -storepass "$store_pw" -alias upload >/dev/null 2>&1; then
+              return 0
+            fi
+
+            local src_alias="$requested_alias"
+            if [ -z "$src_alias" ] || ! keytool -list -keystore "$ks" -storepass "$store_pw" -alias "$src_alias" >/dev/null 2>&1; then
+              src_alias=$(keytool -list -keystore "$ks" -storepass "$store_pw" 2>/dev/null \
+                | awk -F',' '/PrivateKeyEntry/ {print $1; exit}' \
+                | xargs || true)
+            fi
+
+            if [ -z "$src_alias" ]; then
+              echo "::error::Could not locate private key entry in signing keystore."
+              exit 1
+            fi
+
+            keytool -changealias \
+              -keystore "$ks" \
+              -storepass "$store_pw" \
+              -alias "$src_alias" \
+              -destalias "upload" \
+              -keypass "$key_pw"
+          }
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
             echo "Using permanent release keystore from GitHub Secrets."
-          elif [ -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
-            tr -d '\r\n ' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 -d > "$GITHUB_WORKSPACE/debug.keystore"
-            test -s "$GITHUB_WORKSPACE/debug.keystore"
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
-            echo "::warning::KEYSTORE_BASE64/passwords not set yet; using fixed repository keystore (debug.keystore.base64) for consistent signing until custom secrets are added."
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "::error::KEYSTORE_BASE64 is set, but KEYSTORE_PASSWORD or KEY_PASSWORD secret is missing."
+              exit 1
+            fi
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$CI_KEYSTORE"
+            test -s "$CI_KEYSTORE"
+            STORE_PW="$KEYSTORE_PASSWORD"
+            KEY_PW="$KEY_PASSWORD"
+            align_alias_for_gradle "$CI_KEYSTORE" "$STORE_PW" "$KEY_PW" "${KEY_ALIAS:-upload}"
           else
-            echo "::error::Missing KEYSTORE_BASE64, KEYSTORE_PASSWORD, or KEY_PASSWORD secret and no fallback keystore found."
-            exit 1
+            if [ ! -f "$FALLBACK_KEYSTORE" ]; then
+              echo "No KEYSTORE_BASE64 secret or fallback keystore found. Generating permanent fallback keystore..."
+              mkdir -p "$(dirname "$FALLBACK_KEYSTORE")"
+              keytool -genkeypair -v \
+                -keystore "$FALLBACK_KEYSTORE" \
+                -alias "$FALLBACK_ALIAS" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -storepass "$FALLBACK_PASS" \
+                -keypass "$FALLBACK_PASS" \
+                -dname "CN=Velo, OU=Mobile, O=Velo, L=City, ST=State, C=US"
+
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add "$FALLBACK_KEYSTORE"
+              if ! git diff --cached --quiet; then
+                git commit -m "chore: add persistent fallback signing keystore [skip ci]"
+                git push origin "HEAD:${GITHUB_REF_NAME}"
+              fi
+            else
+              echo "Using existing committed fallback keystore at app/signing/release.jks."
+            fi
+
+            cp "$FALLBACK_KEYSTORE" "$CI_KEYSTORE"
+            STORE_PW="$FALLBACK_PASS"
+            KEY_PW="$FALLBACK_PASS"
+            align_alias_for_gradle "$CI_KEYSTORE" "$STORE_PW" "$KEY_PW" "$FALLBACK_ALIAS"
           fi
+
+          {
+            echo "keystore_path=$CI_KEYSTORE"
+            echo "store_password=$STORE_PW"
+            echo "key_password=$KEY_PW"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew || true
 
-      - name: Build signed universal APK
+      - name: Build signed universal release APK
         id: apk
         shell: bash
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ steps.signing.outputs.store_password }}
+          KEY_PASSWORD: ${{ steps.signing.outputs.key_password }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           UPDATE_API_URL: https://api.github.com/repos/${{ github.repository }}/releases/latest
         run: |
           set -euo pipefail
-          if [ "$SIGNING_MODE" = "release" ]; then
-            TASK=":app:assembleRelease"
-            APK_DIR="app/build/outputs/apk/release"
-          else
-            TASK=":app:assembleDebug"
-            APK_DIR="app/build/outputs/apk/debug"
-          fi
 
-          ./gradlew "$TASK" \
+          ./gradlew :app:assembleRelease \
             -PVERSION_NAME="$VERSION_NAME" \
             -PVERSION_CODE="$VERSION_CODE" \
             -PUPDATE_API_URL="$UPDATE_API_URL" \
             --no-daemon
 
-          APK_SRC=$(find "$APK_DIR" -name "*.apk" | head -n1)
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
           if [ -z "$APK_SRC" ]; then
-            echo "::error::No APK found in $APK_DIR."
+            echo "::error::No release APK found."
             exit 1
           fi
           OUT_APK="velo-v${VERSION_NAME}.apk"
@@ -200,6 +263,6 @@ jobs:
             --notes-file "$RUNNER_TEMP/release_notes.md" \
             --latest
 
-      - name: Clean up temporary keystores
+      - name: Clean up temporary keystore
         if: always()
-        run: rm -f "$GITHUB_WORKSPACE/my-upload-key.jks" "$GITHUB_WORKSPACE/debug.keystore"
+        run: rm -f "$RUNNER_TEMP/ci-release.jks"
