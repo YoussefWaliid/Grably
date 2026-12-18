@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +95,12 @@ fun DownloadsScreen(
                 .widthIn(max = 680.dp)
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+            ) {
                 DownloadsFilterChip(
                     label = stringResource(R.string.filter_all),
                     selected = activeFilter == DownloadsFilter.ALL,
@@ -120,7 +127,9 @@ fun DownloadsScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.action_clear_history),
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

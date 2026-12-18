@@ -2,9 +2,12 @@ package com.example.ui.screens
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,19 +24,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,16 +47,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -83,7 +94,12 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -105,55 +121,33 @@ fun SettingsScreen(
     ) { innerPadding ->
         LazyColumn(
             contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 28.dp
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 4.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
             // Appearance
             item {
                 SettingsGroup(title = stringResource(R.string.settings_section_appearance)) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.settings_theme),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                AppThemeMode.DARK to R.string.settings_theme_dark,
-                                AppThemeMode.LIGHT to R.string.settings_theme_light,
-                                AppThemeMode.SYSTEM to R.string.settings_theme_system
-                            ).forEach { (mode, labelRes) ->
-                                FilterChip(
-                                    selected = preferences.themeMode == mode,
-                                    onClick = { onThemeModeChange(mode) },
-                                    label = { Text(stringResource(labelRes)) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.primary
-                                    )
-                                )
-                            }
-                        }
-                    }
+                    SettingsSelectorBlock(
+                        icon = Icons.Rounded.Palette,
+                        title = stringResource(R.string.settings_theme),
+                        options = listOf(
+                            AppThemeMode.DARK to stringResource(R.string.settings_theme_dark),
+                            AppThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
+                            AppThemeMode.SYSTEM to stringResource(R.string.settings_theme_system)
+                        ),
+                        selected = preferences.themeMode,
+                        onSelect = onThemeModeChange
+                    )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        GroupDivider()
                         SettingsSwitchRow(
-                            icon = Icons.Rounded.Palette,
+                            icon = Icons.Rounded.AutoAwesome,
                             title = stringResource(R.string.settings_dynamic_color),
                             subtitle = stringResource(R.string.settings_dynamic_color_desc),
                             checked = preferences.dynamicColor,
@@ -166,101 +160,41 @@ fun SettingsScreen(
             // Downloads defaults
             item {
                 SettingsGroup(title = stringResource(R.string.settings_section_downloads)) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.VideoLibrary,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.settings_default_type),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = preferences.defaultKind == MediaKind.VIDEO,
-                                onClick = { onDefaultKindChange(MediaKind.VIDEO) },
-                                label = { Text(stringResource(R.string.sheet_tab_video)) }
-                            )
-                            FilterChip(
-                                selected = preferences.defaultKind == MediaKind.AUDIO,
-                                onClick = { onDefaultKindChange(MediaKind.AUDIO) },
-                                label = { Text(stringResource(R.string.sheet_tab_audio)) }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.HighQuality,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.settings_video_quality),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1080, 720, 480, 360).forEach { q ->
-                                FilterChip(
-                                    selected = preferences.preferredVideoHeight == q,
-                                    onClick = { onVideoQualityChange(q) },
-                                    label = { Text("${q}p") }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.AudioFile,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.settings_audio_format),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("mp3", "m4a").forEach { fmt ->
-                                FilterChip(
-                                    selected = preferences.preferredAudioFormat.equals(fmt, true),
-                                    onClick = { onAudioFormatChange(fmt) },
-                                    label = { Text(fmt.uppercase()) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = stringResource(R.string.settings_audio_bitrate),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(320, 256, 192, 128).forEach { b ->
-                                FilterChip(
-                                    selected = preferences.preferredAudioBitrate == b,
-                                    onClick = { onAudioBitrateChange(b) },
-                                    label = { Text("$b") }
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsSelectorBlock(
+                        icon = Icons.Rounded.VideoLibrary,
+                        title = stringResource(R.string.settings_default_type),
+                        options = listOf(
+                            MediaKind.VIDEO to stringResource(R.string.sheet_tab_video),
+                            MediaKind.AUDIO to stringResource(R.string.sheet_tab_audio)
+                        ),
+                        selected = preferences.defaultKind,
+                        onSelect = onDefaultKindChange
+                    )
+                    GroupDivider()
+                    SettingsSelectorBlock(
+                        icon = Icons.Rounded.HighQuality,
+                        title = stringResource(R.string.settings_video_quality),
+                        options = listOf(1080, 720, 480, 360).map { it to "${it}p" },
+                        selected = preferences.preferredVideoHeight,
+                        onSelect = onVideoQualityChange
+                    )
+                    GroupDivider()
+                    SettingsSelectorBlock(
+                        icon = Icons.Rounded.AudioFile,
+                        title = stringResource(R.string.settings_audio_format),
+                        options = listOf("mp3" to "MP3", "m4a" to "M4A"),
+                        selected = preferences.preferredAudioFormat.lowercase(),
+                        onSelect = onAudioFormatChange
+                    )
+                    GroupDivider()
+                    SettingsSelectorBlock(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = stringResource(R.string.settings_audio_bitrate),
+                        options = listOf(320, 256, 192, 128).map { it to "$it" },
+                        selected = preferences.preferredAudioBitrate,
+                        onSelect = onAudioBitrateChange
+                    )
+                    GroupDivider()
                     SettingsSwitchRow(
                         icon = Icons.Rounded.Wifi,
                         title = stringResource(R.string.settings_wifi_only),
@@ -288,13 +222,13 @@ fun SettingsScreen(
             item {
                 SettingsGroup(title = stringResource(R.string.settings_section_updates)) {
                     SettingsSwitchRow(
-                        icon = Icons.Rounded.SystemUpdate,
+                        icon = Icons.Rounded.Tune,
                         title = stringResource(R.string.settings_auto_check),
                         subtitle = stringResource(R.string.settings_auto_check_desc),
                         checked = preferences.autoCheckUpdates,
                         onCheckedChange = onAutoCheckUpdatesChange
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GroupDivider()
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -306,25 +240,27 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp)
                             .testTag("settings_check_updates_row")
                     ) {
-                        Icon(
-                            imageVector = if (updateState is UpdateState.UpToDate) {
+                        SettingIconBadge(
+                            icon = if (updateState is UpdateState.UpToDate) {
                                 Icons.Rounded.CheckCircle
                             } else {
                                 Icons.Rounded.SystemUpdate
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            }
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.settings_check_updates),
-                                style = MaterialTheme.typography.titleSmall
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val versionSuffix = " · v${BuildConfig.VERSION_NAME}"
                             val statusText = when (updateState) {
                                 UpdateState.Checking -> stringResource(R.string.update_checking)
-                                UpdateState.UpToDate -> stringResource(R.string.update_up_to_date)
+                                UpdateState.UpToDate -> stringResource(R.string.update_up_to_date) + versionSuffix
                                 UpdateState.Unavailable -> stringResource(R.string.update_unavailable)
                                 is UpdateState.Error -> stringResource(updateState.messageResId)
                                 is UpdateState.Available -> stringResource(
@@ -339,24 +275,44 @@ fun SettingsScreen(
                             Text(
                                 text = statusText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (updateState is UpdateState.Error) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                color = when (updateState) {
+                                    is UpdateState.Error -> MaterialTheme.colorScheme.error
+                                    UpdateState.UpToDate -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Spacer(modifier = Modifier.width(12.dp))
                         if (updateState is UpdateState.Checking) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier.size(40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         } else {
-                            TextButton(
+                            FilledTonalButton(
                                 onClick = onCheckUpdatesClick,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ),
                                 modifier = Modifier.testTag("settings_check_updates_button")
                             ) {
-                                Text(stringResource(R.string.settings_check_updates))
+                                Text(
+                                    text = stringResource(R.string.action_check_short),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -372,9 +328,10 @@ fun SettingsScreen(
                         subtitle = stringResource(
                             if (isEngineReady) R.string.settings_about_engine_ready
                             else R.string.settings_about_engine_loading
-                        )
+                        ),
+                        accentSubtitle = isEngineReady
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GroupDivider()
                     SettingsInfoRow(
                         icon = Icons.Rounded.Folder,
                         title = stringResource(R.string.settings_about_storage),
@@ -398,17 +355,139 @@ private fun SettingsGroup(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
         )
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column { content() }
+        }
+    }
+}
+
+@Composable
+private fun SettingIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun GroupDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
+}
+
+@Composable
+private fun <T> SettingsSelectorBlock(
+    icon: ImageVector,
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingIconBadge(icon = icon)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        // Recessed equal-width segmented pill bar — never wraps vertically on any screen width
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp)
+            ) {
+                options.forEach { (value, label) ->
+                    val isSelected = value == selected
+                    val bg by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        label = "segBg"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        label = "segFg"
+                    )
+                    Surface(
+                        color = bg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = if (isSelected) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        } else {
+                            null
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelect(value) }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -428,28 +507,36 @@ private fun SettingsSwitchRow(
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
+        SettingIconBadge(icon = icon)
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outline
+            )
         )
     }
 }
@@ -458,7 +545,8 @@ private fun SettingsSwitchRow(
 private fun SettingsInfoRow(
     icon: ImageVector,
     title: String,
-    subtitle: String
+    subtitle: String,
+    accentSubtitle: Boolean = false
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -466,22 +554,27 @@ private fun SettingsInfoRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
+        SettingIconBadge(icon = icon)
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (accentSubtitle) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,11 +136,16 @@ fun LibraryScreen(
                 .widthIn(max = 680.dp)
                 .padding(horizontal = 20.dp, vertical = 4.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+            ) {
                 FilterChip(
                     selected = kindFilter == null,
                     onClick = { onKindFilterChange(null) },
-                    label = { Text(stringResource(R.string.filter_all)) },
+                    label = { Text(stringResource(R.string.filter_all), maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.primary
@@ -148,7 +155,7 @@ fun LibraryScreen(
                 FilterChip(
                     selected = kindFilter == MediaKind.VIDEO,
                     onClick = { onKindFilterChange(MediaKind.VIDEO) },
-                    label = { Text(stringResource(R.string.filter_video)) },
+                    label = { Text(stringResource(R.string.filter_video), maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.primary
@@ -158,7 +165,7 @@ fun LibraryScreen(
                 FilterChip(
                     selected = kindFilter == MediaKind.AUDIO,
                     onClick = { onKindFilterChange(MediaKind.AUDIO) },
-                    label = { Text(stringResource(R.string.filter_audio)) },
+                    label = { Text(stringResource(R.string.filter_audio), maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.primary

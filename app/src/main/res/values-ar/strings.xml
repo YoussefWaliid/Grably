@@ -118,6 +118,7 @@
     <string name="settings_auto_check">فحص تلقائي عند التشغيل</string>
     <string name="settings_auto_check_desc">البحث بصمت عن إصدارات جديدة عند فتح التطبيق</string>
     <string name="settings_check_updates">التحقق من التحديثات</string>
+    <string name="action_check_short">فحص</string>
     <string name="settings_current_version">الإصدار المثبت %1$s</string>
     <string name="settings_section_about">حول التطبيق</string>
     <string name="settings_about_engine">محرك الوسائط</string>
