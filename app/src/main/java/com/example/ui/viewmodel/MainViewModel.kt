@@ -245,29 +245,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         _parseState.value = ParseUiState.Loading(url = validUrl)
 
-        // Fire fast lightweight oEmbed preview concurrently so shimmer card populates immediately
+        // Fire fast lightweight oEmbed preview concurrently so the Format Selector opens in ~250ms
         previewJob = viewModelScope.launch {
-            val preview = app.mediaExtractor.fetchQuickPreview(validUrl)
-            if (preview != null && _parseState.value is ParseUiState.Loading) {
-                val curr = _parseState.value as ParseUiState.Loading
-                if (curr.url == validUrl) {
-                    _parseState.value = curr.copy(
-                        previewTitle = preview.title,
-                        previewChannel = preview.channel,
-                        previewThumbnail = preview.thumbnailUrl
-                    )
-                }
+            val preview = app.mediaExtractor.fetchQuickPreview(validUrl) ?: return@launch
+            val curr = _parseState.value
+            if (curr is ParseUiState.Loading && curr.url == validUrl) {
+                _parseState.value = ParseUiState.Ready(
+                    app.mediaExtractor.buildInstantMediaInfo(validUrl, preview)
+                )
             }
         }
 
         extractJob = viewModelScope.launch {
-            val ready = app.ensureEngineInitialized()
+            val ready = app.ensureYtDlpReady()
             if (!ready) {
-                _parseState.value = ParseUiState.Error(R.string.error_engine_unavailable)
+                val curr = _parseState.value
+                if (curr is ParseUiState.Loading && curr.url == validUrl) {
+                    _parseState.value = ParseUiState.Error(R.string.error_engine_unavailable)
+                }
                 return@launch
             }
             val result = app.mediaExtractor.fetchMediaInfo(validUrl)
-            val finalResult = if (result.isFailure && FormatUtils.isYouTubeUrl(validUrl)) {
+            val finalResult = if (result.isFailure && FormatUtils.isYouTubeUrl(validUrl) &&
+                !result.exceptionOrNull()?.message.orEmpty().contains("cancelled", ignoreCase = true) &&
+                !result.exceptionOrNull()?.message.orEmpty().contains("private video", ignoreCase = true) &&
+                !result.exceptionOrNull()?.message.orEmpty().contains("unavailable", ignoreCase = true)
+            ) {
                 val updated = app.updateYtDlpEngine(force = true, preferNightly = true)
                 if (updated == com.example.EngineUpdateResult.UPDATED) {
                     app.mediaExtractor.fetchMediaInfo(validUrl)
@@ -279,12 +282,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             previewJob?.cancel()
             finalResult.onSuccess { info ->
-                _parseState.value = ParseUiState.Ready(info)
+                val curr = _parseState.value
+                val sameUrl = (curr is ParseUiState.Loading && curr.url == validUrl) ||
+                    (curr is ParseUiState.Ready && curr.info.url == validUrl)
+                if (sameUrl) {
+                    _parseState.value = ParseUiState.Ready(info)
+                }
             }.onFailure {
-                // Only report error if this extraction wasn't cancelled by a newer URL
+                // Only report error if we don't already have an instant preview sheet open for this URL
                 val curr = _parseState.value
                 if (curr is ParseUiState.Loading && curr.url == validUrl) {
                     _parseState.value = ParseUiState.Error(R.string.error_extract_failed)
+                } else if (curr is ParseUiState.Ready && curr.info.url == validUrl && curr.info.isLoadingDetails) {
+                    _parseState.value = ParseUiState.Ready(curr.info.copy(isLoadingDetails = false))
                 }
             }
         }
@@ -305,6 +315,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Stop any background metadata yt-dlp process immediately so DownloadService gets 100% CPU/network
+        cancelInFlightExtraction()
         _parseState.value = ParseUiState.Idle
         viewModelScope.launch {
             val entity = DownloadEntity(

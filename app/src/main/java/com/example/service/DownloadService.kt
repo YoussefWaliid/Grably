@@ -164,7 +164,7 @@ class DownloadService : Service() {
                 return
             }
 
-            val ready = app.ensureEngineInitialized()
+            val ready = app.ensureYtDlpReady()
             if (!ready) {
                 app.downloadRepository.updateStatus(
                     task.id,
@@ -174,7 +174,10 @@ class DownloadService : Service() {
                 return
             }
 
-            val ffmpegReady = app.ensureFfmpegReady()
+            // Initialize FFmpeg only when the task needs transcoding or video+audio merging
+            val needsFfmpeg = (task.mediaKind == MediaKind.AUDIO && attempt <= 1) ||
+                (task.mediaKind == MediaKind.VIDEO && (attempt == 0 || attempt == 2))
+            val ffmpegReady = if (needsFfmpeg) app.ensureFfmpegReady() else app.isFfmpegReady.value
             val result = runSingleDownload(
                 task = task,
                 attempt = attempt,
@@ -256,11 +259,12 @@ class DownloadService : Service() {
         activeProcessIds[task.id] = processId
 
         val startProgress = if (attempt == 0) task.progressPercent.coerceIn(0, 99) else 0
+        val initialStatusText = if (startProgress <= 0) getString(R.string.status_connecting) else ""
         app.downloadRepository.updateProgress(
             id = task.id,
             status = DownloadStatus.DOWNLOADING.name,
             progress = startProgress,
-            speed = "",
+            speed = initialStatusText,
             eta = ""
         )
         runCatching {
@@ -319,11 +323,15 @@ class DownloadService : Service() {
                     return@execute
                 }
 
+                val parsedFromLine = parsePercentFromLine(safeLine)
+                val speed = parseSpeed(safeLine)
+                val hasProgressSignal = progress >= 0f || parsedFromLine != null || speed.isNotBlank()
+                if (!hasProgressSignal) return@execute
+
                 val now = System.currentTimeMillis()
-                if (now - lastEmitTime < 400L && progress < 100f) return@execute
+                if (now - lastEmitTime < 350L && progress < 100f && lastEmitTime > 0L) return@execute
                 lastEmitTime = now
 
-                val parsedFromLine = parsePercentFromLine(safeLine)
                 val rawPct = when {
                     progress >= 0f -> progress.toInt()
                     parsedFromLine != null -> parsedFromLine
@@ -331,7 +339,6 @@ class DownloadService : Service() {
                 }.coerceIn(0, 99)
                 lastKnownPercent = maxOf(lastKnownPercent, rawPct)
 
-                val speed = parseSpeed(safeLine)
                 val eta = if (etaInSeconds > 0L) FormatUtils.formatDurationSeconds(etaInSeconds) else ""
                 serviceScope.launch {
                     app.downloadRepository.updateProgress(
@@ -417,29 +424,42 @@ class DownloadService : Service() {
             addOption("--no-mtime")
             addOption("--newline")
             addOption("--continue")
-            addOption("--socket-timeout", "25")
-            addOption("--retries", "5")
-            addOption("--fragment-retries", "5")
-            addOption("--file-access-retries", "3")
+            addOption("--socket-timeout", "12")
+            addOption("--retries", "3")
+            addOption("--fragment-retries", "3")
+            addOption("--file-access-retries", "2")
+            addOption("--concurrent-fragments", "4")
+            addOption("--http-chunk-size", "10M")
+            addOption("--buffer-size", "16K")
             addOption("-o", outputTemplate)
 
-            // Flush stale player/signature cache on retries so yt-dlp doesn't loop on expired tokens
-            if (attempt >= 1) {
+            // Flush player/signature cache only on later retries so quick fallbacks stay fast
+            if (attempt >= 2) {
                 addOption("--rm-cache-dir")
             }
 
             // Rotate resilient YouTube player clients across attempts (no blind --force-ipv4)
             if (isYouTube) {
                 when (attempt) {
-                    0 -> Unit // Let updated yt-dlp use its dynamic default client chain
-                    1 -> addOption("--extractor-args", "youtube:player_client=ios,mweb,android_vr")
-                    2 -> addOption("--extractor-args", "youtube:player_client=tv,web_safari,android")
-                    else -> addOption("--extractor-args", "youtube:player_client=android_vr,ios")
+                    0 -> addOption("--extractor-args", "youtube:skip=translated_subs")
+                    1 -> addOption("--extractor-args", "youtube:player_client=ios,mweb,android_vr;skip=translated_subs")
+                    2 -> addOption("--extractor-args", "youtube:player_client=tv,web_safari,android;skip=translated_subs")
+                    else -> addOption("--extractor-args", "youtube:player_client=android_vr,ios;skip=translated_subs")
                 }
             }
 
             if (task.mediaKind == MediaKind.AUDIO) {
                 when {
+                    // Attempt 0 for M4A: prefer native m4a stream directly to skip slow re-encoding
+                    attempt == 0 && targetContainer == "m4a" -> {
+                        if (ffmpegReady) {
+                            addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                            addOption("-x")
+                            addOption("--audio-format", "m4a")
+                        } else {
+                            addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                        }
+                    }
                     // Attempt 0 with FFmpeg: extract & encode requested container & bitrate
                     attempt == 0 && ffmpegReady -> {
                         addOption("-x")

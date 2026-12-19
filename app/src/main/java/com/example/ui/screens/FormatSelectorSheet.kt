@@ -157,6 +157,14 @@ fun FormatSelectorSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (info.isLoadingDetails) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.sheet_loading_details),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -227,6 +235,7 @@ fun FormatSelectorSheet(
                         FormatOptionCard(
                             option = option,
                             selected = option.id == selectedVideoId,
+                            isLoadingSize = info.isLoadingDetails && option.estimatedBytes == null,
                             onClick = { selectedVideoId = option.id }
                         )
                     }
@@ -279,6 +288,7 @@ fun FormatSelectorSheet(
                             FormatOptionCard(
                                 option = option,
                                 selected = option.audioBitrateKbps == selectedAudioBitrate,
+                                isLoadingSize = info.isLoadingDetails && option.estimatedBytes == null,
                                 onClick = { selectedAudioBitrate = option.audioBitrateKbps ?: 192 }
                             )
                         }
@@ -324,6 +334,7 @@ fun FormatSelectorSheet(
 private fun FormatOptionCard(
     option: MediaFormatOption,
     selected: Boolean,
+    isLoadingSize: Boolean = false,
     onClick: () -> Unit
 ) {
     val bg by animateColorAsState(
@@ -379,7 +390,11 @@ private fun FormatOptionCard(
                 )
             }
             Text(
-                text = stringResource(R.string.sheet_estimated_size, FormatUtils.formatBytes(option.estimatedBytes)),
+                text = if (isLoadingSize) {
+                    stringResource(R.string.sheet_calculating_size)
+                } else {
+                    stringResource(R.string.sheet_estimated_size, FormatUtils.formatBytes(option.estimatedBytes))
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

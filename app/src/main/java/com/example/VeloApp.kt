@@ -28,7 +28,8 @@ enum class EngineUpdateResult { UPDATED, UP_TO_DATE, FAILED }
 class VeloApp : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val engineMutex = Mutex()
+    private val ytdlMutex = Mutex()
+    private val ffmpegMutex = Mutex()
     private val engineUpdateMutex = Mutex()
 
     lateinit var database: VeloDatabase
@@ -69,42 +70,53 @@ class VeloApp : Application() {
 
         appScope.launch {
             autoUpdater.cleanupOldApks()
-            val ready = ensureEngineInitialized()
-            if (ready && FormatUtils.isNetworkConnected(this@VeloApp)) {
-                updateYtDlpEngine(force = false, preferNightly = false)
+            val ytdlOk = ensureYtDlpReady()
+            if (ytdlOk) {
+                // Warm up FFmpeg in parallel without blocking quick link parsing
+                appScope.launch { ensureFfmpegReady() }
+                // Wait briefly so immediate user link fetches don't compete with engine update
+                kotlinx.coroutines.delay(5_000L)
+                if (FormatUtils.isNetworkConnected(this@VeloApp)) {
+                    updateYtDlpEngine(force = false, preferNightly = false)
+                }
             }
+        }
+    }
+
+    suspend fun ensureYtDlpReady(): Boolean {
+        if (_isEngineReady.value) return true
+        return ytdlMutex.withLock {
+            if (_isEngineReady.value) return@withLock true
+            val ok = runCatching {
+                YoutubeDL.getInstance().init(this)
+                true
+            }.getOrDefault(false)
+            _isEngineReady.value = ok
+            if (ok) refreshEngineVersion()
+            ok
         }
     }
 
     suspend fun ensureEngineInitialized(): Boolean {
-        if (_isEngineReady.value && _isFfmpegReady.value) return true
-        return engineMutex.withLock {
-            var ytdlOk = _isEngineReady.value
-            if (!ytdlOk) {
-                ytdlOk = runCatching {
-                    YoutubeDL.getInstance().init(this)
-                    true
-                }.getOrDefault(false)
-                _isEngineReady.value = ytdlOk
-                if (ytdlOk) {
-                    refreshEngineVersion()
-                }
-            }
-            if (ytdlOk && !_isFfmpegReady.value) {
-                val ffmpegOk = runCatching {
-                    FFmpeg.getInstance().init(this)
-                    true
-                }.getOrDefault(false)
-                _isFfmpegReady.value = ffmpegOk
-            }
-            ytdlOk
+        val ytdlOk = ensureYtDlpReady()
+        if (ytdlOk && !_isFfmpegReady.value) {
+            ensureFfmpegReady()
         }
+        return ytdlOk
     }
 
     suspend fun ensureFfmpegReady(): Boolean {
         if (_isFfmpegReady.value) return true
-        ensureEngineInitialized()
-        return _isFfmpegReady.value
+        if (!ensureYtDlpReady()) return false
+        return ffmpegMutex.withLock {
+            if (_isFfmpegReady.value) return@withLock true
+            val ffmpegOk = runCatching {
+                FFmpeg.getInstance().init(this)
+                true
+            }.getOrDefault(false)
+            _isFfmpegReady.value = ffmpegOk
+            ffmpegOk
+        }
     }
 
     suspend fun updateYtDlpEngine(
@@ -112,7 +124,7 @@ class VeloApp : Application() {
         preferNightly: Boolean = false
     ): EngineUpdateResult = engineUpdateMutex.withLock {
         if (!FormatUtils.isNetworkConnected(this)) return@withLock EngineUpdateResult.FAILED
-        if (!ensureEngineInitialized()) return@withLock EngineUpdateResult.FAILED
+        if (!ensureYtDlpReady()) return@withLock EngineUpdateResult.FAILED
 
         val now = System.currentTimeMillis()
         val lastCheck = runCatching { preferencesRepository.getLastYtDlpUpdateMs() }.getOrDefault(0L)

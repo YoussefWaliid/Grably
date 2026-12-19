@@ -63,7 +63,8 @@ data class MediaInfo(
     val durationSeconds: Long,
     val thumbnailUrl: String?,
     val videoFormats: List<MediaFormatOption>,
-    val audioFormats: List<MediaFormatOption>
+    val audioFormats: List<MediaFormatOption>,
+    val isLoadingDetails: Boolean = false
 )
 
 @Immutable

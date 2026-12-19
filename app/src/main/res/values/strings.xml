@@ -190,4 +190,7 @@
     <string name="error_age_restricted">This video is age-restricted and requires sign-in.</string>
     <string name="home_headline_minimal">Download anything,\nplay offline.</string>
     <string name="home_subtitle_minimal">Paste a video or audio link to save in full quality.</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="sheet_calculating_size">…</string>
+    <string name="sheet_loading_details">Loading exact size…</string>
 </resources>

@@ -619,16 +619,16 @@ private fun FloatingNavItem(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(50.dp)
+            .height(58.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(bg)
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 10.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 6.dp)
         ) {
             if (badgeCount > 0 && !selected) {
                 BadgedBox(
@@ -643,7 +643,7 @@ private fun FloatingNavItem(
                         imageVector = unselectedIcon,
                         contentDescription = label,
                         tint = contentTint,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             } else {
@@ -651,13 +651,13 @@ private fun FloatingNavItem(
                     imageVector = if (selected) selectedIcon else unselectedIcon,
                     contentDescription = label,
                     tint = contentTint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = contentTint,

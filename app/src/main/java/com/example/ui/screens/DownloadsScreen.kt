@@ -96,7 +96,7 @@ fun DownloadsScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
@@ -235,11 +235,11 @@ internal fun MinimalPillFilter(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 18.dp)
+            modifier = Modifier.padding(horizontal = 14.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
+                style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = fg,
@@ -454,11 +454,8 @@ private fun DownloadItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (status == DownloadStatus.COMPLETED) {
-                    val folderText = if (entity.mediaKind == MediaKind.AUDIO) {
-                        stringResource(R.string.downloads_saved_audio)
-                    } else {
-                        stringResource(R.string.downloads_saved_video)
-                    }
+                    val folderText = entity.savedFolder?.takeIf { it.isNotBlank() }
+                        ?: if (entity.mediaKind == MediaKind.AUDIO) "Music/Velo" else "Downloads/Velo"
                     val sizeText = if (entity.fileSizeBytes > 0L) {
                         " · ${FormatUtils.formatBytes(entity.fileSizeBytes)}"
                     } else {

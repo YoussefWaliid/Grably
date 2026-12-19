@@ -190,4 +190,7 @@
     <string name="error_age_restricted">هذا الفيديو مقيد بالعمر ويتطلب تسجيل الدخول.</string>
     <string name="home_headline_minimal">نزّل أي مقطع،\nوشغّله بدون نت.</string>
     <string name="home_subtitle_minimal">الصق رابط فيديو أو صوت لحفظه بأعلى جودة.</string>
+    <string name="status_connecting">جارٍ الاتصال…</string>
+    <string name="sheet_calculating_size">…</string>
+    <string name="sheet_loading_details">جارٍ حساب الحجم…</string>
 </resources>
