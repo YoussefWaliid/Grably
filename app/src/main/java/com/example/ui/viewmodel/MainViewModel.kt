@@ -259,6 +259,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         extractJob = viewModelScope.launch {
+            // Fast path (<1-2s, ZERO Python startup): call YouTube Innertube directly first
+            if (FormatUtils.isYouTubeUrl(validUrl)) {
+                val innertube = app.mediaExtractor.fetchYouTubeInnertube(validUrl)
+                if (innertube is com.example.data.engine.InnertubeResult.Success) {
+                    previewJob?.cancel()
+                    val info = app.mediaExtractor.cacheAndBuildFromInnertube(validUrl, innertube.payload)
+                    val curr = _parseState.value
+                    val sameUrl = (curr is ParseUiState.Loading && curr.url == validUrl) ||
+                        (curr is ParseUiState.Ready && curr.info.url == validUrl)
+                    if (sameUrl) {
+                        _parseState.value = ParseUiState.Ready(info)
+                    }
+                    return@launch
+                } else if (innertube is com.example.data.engine.InnertubeResult.PermanentError) {
+                    previewJob?.cancel()
+                    val curr = _parseState.value
+                    if (curr is ParseUiState.Loading && curr.url == validUrl) {
+                        val cleaned = FormatUtils.cleanErrorMessage(innertube.reason)
+                            .takeIf { it.length >= 4 && !it.contains("github", ignoreCase = true) }
+                        _parseState.value = ParseUiState.Error(R.string.error_video_unavailable, cleaned)
+                    }
+                    return@launch
+                }
+            }
+
+            // Fallback path: non-YouTube URL or Innertube returned ciphered/unplayable streams
             val ready = app.ensureYtDlpReady()
             if (!ready) {
                 val curr = _parseState.value

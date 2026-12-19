@@ -152,8 +152,53 @@ class MediaExtractor {
     }
 
     /**
-     * Stage 2: fast format extraction using YouTube mobile clients (android,ios)
-     * that extracts direct stream URLs + headers and caches them for 15 minutes.
+     * Pure-Kotlin YouTube Innertube Player API fast path (<1-2s, ZERO Python overhead).
+     * Returns Success when direct non-throttled mobile URLs are obtained; null when
+     * caller should fall back to yt-dlp (non-YouTube, ciphered-only, or transient failure).
+     */
+    suspend fun fetchYouTubeInnertube(url: String): InnertubeResult? = withContext(Dispatchers.IO) {
+        val videoId = FormatUtils.extractYouTubeVideoId(url) ?: return@withContext null
+        YouTubeInnertubeClient.fetchPlayer(videoId)
+    }
+
+    fun cacheAndBuildFromInnertube(url: String, payload: InnertubeMediaPayload): MediaInfo {
+        val cacheKey = FormatUtils.mediaCacheKey(url)
+        val parsedFormats = payload.formats.map { f ->
+            ParsedFormat(
+                height = f.height,
+                ext = f.ext,
+                vcodec = f.vcodec,
+                acodec = f.acodec,
+                tbrKbps = f.tbrKbps,
+                abrKbps = f.abrKbps,
+                sizeBytes = f.contentLength,
+                url = f.url,
+                isHls = false,
+                headers = f.headers
+            )
+        }
+        val (info, streamsMap) = buildMediaInfoFromFormats(
+            url = url,
+            title = payload.title,
+            channel = payload.channel,
+            durationSec = payload.durationSeconds,
+            thumbnailUrl = payload.thumbnailUrl,
+            parsedFormats = parsedFormats
+        )
+        infoCache.put(
+            cacheKey,
+            CachedMediaEntry(
+                info = info,
+                streamsByFormatId = streamsMap,
+                cachedAtMs = System.currentTimeMillis()
+            )
+        )
+        return info
+    }
+
+    /**
+     * Stage 2 fallback: format extraction using yt-dlp (Python subprocess) when Innertube
+     * is unavailable, returns ciphered-only URLs, or the link is non-YouTube.
      */
     suspend fun fetchMediaInfo(url: String): Result<MediaInfo> = withContext(Dispatchers.IO) {
         val cacheKey = FormatUtils.mediaCacheKey(url)
@@ -398,6 +443,24 @@ class MediaExtractor {
             }
         }
 
+        return buildMediaInfoFromFormats(
+            url = url,
+            title = title,
+            channel = channel,
+            durationSec = durationSec,
+            thumbnailUrl = thumbnailUrl,
+            parsedFormats = parsedFormats
+        )
+    }
+
+    private fun buildMediaInfoFromFormats(
+        url: String,
+        title: String,
+        channel: String,
+        durationSec: Long,
+        thumbnailUrl: String?,
+        parsedFormats: List<ParsedFormat>
+    ): Pair<MediaInfo, Map<String, ResolvedFormatStreams>> {
         val directAudioCandidates = parsedFormats.filter { it.isAudioOnly && !it.isHls }
         val bestAudioM4a = directAudioCandidates
             .filter { it.ext == "m4a" || it.ext == "aac" }

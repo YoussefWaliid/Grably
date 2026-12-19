@@ -165,10 +165,18 @@ class DownloadService : Service() {
             return
         }
 
-        // Fast path: reuse already-extracted direct stream URLs via native OkHttp (zero re-extraction!)
+        // Fast path: reuse already-extracted direct stream URLs via chunked native OkHttp (zero re-extraction!)
         if (attempt == 0 && FormatUtils.isNetworkConnected(this) && !pausedOrCancelledIds.contains(task.id)) {
             val formatId = resolveFormatId(task)
-            val cachedStreams = app.mediaExtractor.getCachedStreams(task.url, formatId)
+            var cachedStreams = app.mediaExtractor.getCachedStreams(task.url, formatId)
+            // If user tapped Download before preview finished (or after process restart), grab fast Innertube URLs directly
+            if (cachedStreams == null && isYouTube) {
+                val innertube = app.mediaExtractor.fetchYouTubeInnertube(task.url)
+                if (innertube is com.example.data.engine.InnertubeResult.Success) {
+                    app.mediaExtractor.cacheAndBuildFromInnertube(task.url, innertube.payload)
+                    cachedStreams = app.mediaExtractor.getCachedStreams(task.url, formatId)
+                }
+            }
             if (cachedStreams != null) {
                 if (BuildConfig.DEBUG) {
                     Log.d("VeloPerf", "Fast-path hit for $formatId (progressive=${cachedStreams.isProgressive})")
@@ -710,8 +718,9 @@ class DownloadService : Service() {
             addOption("--file-access-retries", "2")
             addOption("--concurrent-fragments", "8")
             addOption("--http-chunk-size", "10M")
+            addOption("--throttled-rate", "100K")
             addOption("--no-part")
-            addOption("--buffer-size", "16K")
+            addOption("--buffer-size", "64K")
             addOption("-o", outputTemplate)
 
             // Flush player/signature cache only on later retries so quick fallbacks stay fast
