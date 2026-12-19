@@ -35,6 +35,12 @@ enum class DownloadsFilter {
     COMPLETED
 }
 
+enum class AspectRatioMode {
+    FIT,
+    FILL,
+    ZOOM
+}
+
 @Immutable
 data class MediaFormatOption(
     val id: String,
@@ -85,12 +91,18 @@ data class AppPreferences(
     val preferredAudioBitrate: Int = 192,
     val wifiOnly: Boolean = false,
     val clipboardAutoDetect: Boolean = true,
-    val autoCheckUpdates: Boolean = true
+    val autoCheckUpdates: Boolean = true,
+    val playbackSpeed: Float = 1.0f
 )
 
 sealed interface ParseUiState {
     data object Idle : ParseUiState
-    data object Loading : ParseUiState
+    data class Loading(
+        val url: String = "",
+        val previewTitle: String? = null,
+        val previewChannel: String? = null,
+        val previewThumbnail: String? = null
+    ) : ParseUiState
     data class Ready(val info: MediaInfo) : ParseUiState
     data class Error(val messageResId: Int) : ParseUiState
 }
@@ -102,7 +114,10 @@ data class UpdateInfo(
     val releaseNotes: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
-    val fileName: String
+    val fileName: String,
+    val patchDownloadUrl: String? = null,
+    val patchSizeBytes: Long = 0L,
+    val patchFromVersionCode: Int? = null
 )
 
 sealed interface UpdateState {
@@ -110,12 +125,14 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data object Unavailable : UpdateState
-    data class Available(val info: UpdateInfo) : UpdateState
+    data class Available(val info: UpdateInfo, val willUseDeltaPatch: Boolean = false) : UpdateState
     data class Downloading(
         val info: UpdateInfo,
         val progressPercent: Int,
         val downloadedBytes: Long,
-        val totalBytes: Long
+        val totalBytes: Long,
+        val isDeltaPatch: Boolean = false,
+        val isApplyingPatch: Boolean = false
     ) : UpdateState
     data class ReadyToInstall(val info: UpdateInfo, val apkPath: String) : UpdateState
     data class Error(val messageResId: Int, val isDownloadError: Boolean = false, val info: UpdateInfo? = null) : UpdateState

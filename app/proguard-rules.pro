@@ -17,6 +17,7 @@
 }
 -keep @com.squareup.moshi.JsonClass class * { *; }
 -keep class com.example.updater.** { *; }
+-keep class com.example.data.model.UpdateInfo { *; }
 
 # Keep AndroidX Media3 playback components
 -keep class androidx.media3.** { *; }

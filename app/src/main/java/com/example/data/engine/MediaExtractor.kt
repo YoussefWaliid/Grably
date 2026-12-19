@@ -1,5 +1,6 @@
 package com.example.data.engine
 
+import android.util.LruCache
 import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaInfo
 import com.example.data.model.MediaKind
@@ -7,22 +8,103 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToLong
+
+data class QuickMediaPreview(
+    val title: String?,
+    val channel: String?,
+    val thumbnailUrl: String?
+)
 
 class MediaExtractor {
 
+    private val infoCache = LruCache<String, MediaInfo>(24)
+    private val activeProcessId = AtomicReference<String?>(null)
+    private val processCounter = AtomicInteger(0)
+
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    fun getCachedInfo(url: String): MediaInfo? = infoCache.get(normalizeUrl(url))
+
+    fun cancelCurrent() {
+        val procId = activeProcessId.getAndSet(null) ?: return
+        runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+    }
+
+    /**
+     * Ultra-fast lightweight preview fetch (oEmbed) so the user sees title/thumbnail/channel
+     * almost immediately while full format extraction runs in the background.
+     */
+    suspend fun fetchQuickPreview(url: String): QuickMediaPreview? = withContext(Dispatchers.IO) {
+        val lower = url.lowercase()
+        val oembedUrl = when {
+            lower.contains("youtube.com/") || lower.contains("youtu.be/") -> {
+                "https://www.youtube.com/oembed?url=${URLEncoder.encode(url, "UTF-8")}&format=json"
+            }
+            lower.contains("vimeo.com/") -> {
+                "https://vimeo.com/api/oembed.json?url=${URLEncoder.encode(url, "UTF-8")}"
+            }
+            else -> return@withContext null
+        }
+
+        return@withContext runCatching {
+            val req = Request.Builder()
+                .url(oembedUrl)
+                .header("User-Agent", "Mozilla/5.0")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val json = JSONObject(body)
+                QuickMediaPreview(
+                    title = json.optString("title").takeIf { it.isNotBlank() },
+                    channel = json.optString("author_name").takeIf { it.isNotBlank() },
+                    thumbnailUrl = json.optString("thumbnail_url").takeIf { it.startsWith("http") }
+                )
+            }
+        }.getOrNull()
+    }
+
     suspend fun fetchMediaInfo(url: String): Result<MediaInfo> = withContext(Dispatchers.IO) {
+        val cacheKey = normalizeUrl(url)
+        infoCache.get(cacheKey)?.let { cached ->
+            return@withContext Result.success(cached)
+        }
+
+        // Cancel any previous stale extraction process before launching a new one
+        cancelCurrent()
+        val procId = "velo_extract_${processCounter.incrementAndGet()}"
+        activeProcessId.set(procId)
+
         return@withContext try {
             val request = YoutubeDLRequest(url).apply {
-                addOption("--dump-json")
+                addOption("--dump-single-json")
                 addOption("--no-playlist")
-                addOption("--no-warnings")
                 addOption("--skip-download")
-                addOption("--socket-timeout", "20")
+                addOption("--no-check-certificates")
+                addOption("--no-warnings")
+                addOption("--quiet")
+                addOption("--no-write-comments")
+                addOption("--no-write-subs")
+                addOption("--no-write-auto-subs")
+                addOption("--no-write-thumbnail")
+                addOption("--no-write-info-json")
+                addOption("--socket-timeout", "15")
             }
 
-            val response = YoutubeDL.getInstance().execute(request)
+            val response = YoutubeDL.getInstance().execute(request, procId)
             val rawOut = response.out?.trim().orEmpty()
             if (rawOut.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("extract_empty"))
@@ -31,10 +113,18 @@ class MediaExtractor {
             val jsonLine = rawOut.lineSequence().firstOrNull { it.trim().startsWith("{") }
                 ?: rawOut
             val json = JSONObject(jsonLine)
-            Result.success(parseJsonToMediaInfo(url, json))
+            val info = parseJsonToMediaInfo(url, json)
+            infoCache.put(cacheKey, info)
+            Result.success(info)
         } catch (t: Throwable) {
             Result.failure(t)
+        } finally {
+            activeProcessId.compareAndSet(procId, null)
         }
+    }
+
+    private fun normalizeUrl(raw: String): String {
+        return raw.trim().trimEnd('/')
     }
 
     private fun parseJsonToMediaInfo(url: String, json: JSONObject): MediaInfo {
@@ -83,7 +173,6 @@ class MediaExtractor {
             }
         }
 
-        // Add estimated audio stream overhead when estimating merged MP4 sizes
         val audioOverhead = bestAudioSize ?: estimateBytes(durationSec, 128)
 
         val videoOptions = listOf(1080, 720, 480, 360).map { h ->

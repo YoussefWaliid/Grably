@@ -60,6 +60,7 @@ jobs:
             NEXT_VERSION_NAME="1.0"
             MAJOR=1
             MINOR=0
+            PREV_VERSION_CODE=0
           else
             PREV_TAG="$LATEST_TAG"
             CLEAN="${LATEST_TAG#v}"
@@ -67,6 +68,7 @@ jobs:
             MINOR=$(echo "$CLEAN" | cut -d'.' -f2)
             if ! [[ "$MAJOR" =~ ^[0-9]+$ ]]; then MAJOR=1; fi
             if ! [[ "$MINOR" =~ ^[0-9]+$ ]]; then MINOR=0; fi
+            PREV_VERSION_CODE=$((MAJOR * 1000 + MINOR))
             MINOR=$((MINOR + 1))
             NEXT_VERSION_NAME="${MAJOR}.${MINOR}"
             NEXT_TAG="v${NEXT_VERSION_NAME}"
@@ -101,12 +103,13 @@ jobs:
 
           {
             echo "prev_tag=$PREV_TAG"
+            echo "prev_version_code=$PREV_VERSION_CODE"
             echo "next_tag=$NEXT_TAG"
             echo "version_name=$NEXT_VERSION_NAME"
             echo "version_code=$VERSION_CODE"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Release tag: $NEXT_TAG (versionName=$NEXT_VERSION_NAME, versionCode=$VERSION_CODE)"
+          echo "Release tag: $NEXT_TAG (versionName=$NEXT_VERSION_NAME, versionCode=$VERSION_CODE, prev=$PREV_TAG)"
         env:
           github_run_number: ${{ github.run_number }}
 
@@ -132,8 +135,6 @@ jobs:
             local key_pw="$3"
             local requested_alias="$4"
 
-            # Keep app/build.gradle.kts signingConfigs untouched (expects keyAlias = "upload").
-            # Changing the alias on the temporary runner copy never alters the RSA key or SHA-256 fingerprint.
             if keytool -list -keystore "$ks" -storepass "$store_pw" -alias upload >/dev/null 2>&1; then
               return 0
             fi
@@ -171,7 +172,7 @@ jobs:
             align_alias_for_gradle "$CI_KEYSTORE" "$STORE_PW" "$KEY_PW" "${KEY_ALIAS:-upload}"
           else
             if [ ! -f "$FALLBACK_KEYSTORE" ]; then
-              echo "No KEYSTORE_BASE64 secret or fallback keystore found. Generating permanent fallback keystore..."
+              echo "Generating permanent fallback keystore at app/signing/release.jks..."
               mkdir -p "$(dirname "$FALLBACK_KEYSTORE")"
               keytool -genkeypair -v \
                 -keystore "$FALLBACK_KEYSTORE" \
@@ -209,7 +210,7 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew || true
 
-      - name: Build signed universal release APK
+      - name: Build compact arm64-v8a signed release APK
         id: apk
         shell: bash
         env:
@@ -218,6 +219,7 @@ jobs:
           KEY_PASSWORD: ${{ steps.signing.outputs.key_password }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          TARGET_ABI: arm64-v8a
           UPDATE_API_URL: https://api.github.com/repos/${{ github.repository }}/releases/latest
         run: |
           set -euo pipefail
@@ -226,6 +228,7 @@ jobs:
             -PVERSION_NAME="$VERSION_NAME" \
             -PVERSION_CODE="$VERSION_CODE" \
             -PUPDATE_API_URL="$UPDATE_API_URL" \
+            -PABI_FILTER="$TARGET_ABI" \
             --no-daemon
 
           APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
@@ -233,10 +236,69 @@ jobs:
             echo "::error::No release APK found."
             exit 1
           fi
-          OUT_APK="velo-v${VERSION_NAME}.apk"
+          OUT_APK="velo-v${VERSION_NAME}-arm64.apk"
           cp "$APK_SRC" "$OUT_APK"
           test -s "$OUT_APK"
-          echo "path=$OUT_APK" >> "$GITHUB_OUTPUT"
+          SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$OUT_APK\") / (1024*1024):.1f} MB')")
+          {
+            echo "path=$OUT_APK"
+            echo "size_mb=$SIZE_MB"
+          } >> "$GITHUB_OUTPUT"
+          echo "Built compact $TARGET_ABI APK: $OUT_APK ($SIZE_MB)"
+
+      - name: Generate binary delta patch from previous release
+        id: delta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+          NEW_APK: ${{ steps.apk.outputs.path }}
+          NEW_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          TARGET_ABI: arm64-v8a
+        run: |
+          set -euo pipefail
+          echo "has_patch=false" >> "$GITHUB_OUTPUT"
+
+          if [ -z "$PREV_TAG" ] || [ ! -f "scripts/make_delta_patch.py" ]; then
+            echo "No previous release tag; skipping delta patch."
+            exit 0
+          fi
+
+          PREV_DIR="$RUNNER_TEMP/prev_release"
+          mkdir -p "$PREV_DIR"
+          if ! gh release download "$PREV_TAG" -p "*.apk" -D "$PREV_DIR" 2>/dev/null; then
+            echo "Previous release has no APK asset; skipping delta patch."
+            exit 0
+          fi
+
+          PREV_APK=$(find "$PREV_DIR" -name "*.apk" | head -n1 || true)
+          if [ -z "$PREV_APK" ] || [ ! -s "$PREV_APK" ]; then
+            echo "Previous APK missing; skipping delta patch."
+            exit 0
+          fi
+
+          # Read exact previous versionCode from previous release notes if present
+          PREV_BODY=$(gh release view "$PREV_TAG" --json body -q .body || echo "")
+          PREV_VC=$(echo "$PREV_BODY" | grep -oE 'versionCode[:=][[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -n1 || true)
+          if [ -z "$PREV_VC" ]; then
+            PREV_VC="${{ steps.version.outputs.prev_version_code }}"
+          fi
+          if [ -z "$PREV_VC" ] || [ "$PREV_VC" -le 0 ]; then
+            echo "Could not determine previous versionCode; skipping delta patch."
+            exit 0
+          fi
+
+          if python3 scripts/make_delta_patch.py "$PREV_APK" "$NEW_APK" "update.patch" "update-meta.json" "$PREV_VC" "$NEW_VERSION_CODE"; then
+            PATCH_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"update.patch\") / (1024*1024):.1f} MB')")
+            {
+              echo "has_patch=true"
+              echo "patch_path=update.patch"
+              echo "meta_path=update-meta.json"
+              echo "patch_mb=$PATCH_MB"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Delta patch generation failed; full APK will still be published."
+          fi
 
       - name: Create and push Git tag
         shell: bash
@@ -255,14 +317,34 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEXT_TAG: ${{ steps.version.outputs.next_tag }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
           APK_PATH: ${{ steps.apk.outputs.path }}
+          APK_SIZE_MB: ${{ steps.apk.outputs.size_mb }}
+          HAS_PATCH: ${{ steps.delta.outputs.has_patch }}
+          PATCH_SIZE_MB: ${{ steps.delta.outputs.patch_mb }}
         run: |
           set -euo pipefail
-          gh release create "$NEXT_TAG" "$APK_PATH" \
+
+          NOTES_FILE="$RUNNER_TEMP/release_notes.md"
+          {
+            echo ""
+            echo "Package (arm64-v8a): $APK_SIZE_MB"
+            if [ "$HAS_PATCH" = "true" ]; then
+              echo "Smart update patch: $PATCH_SIZE_MB"
+            fi
+            echo "<!-- versionCode: $VERSION_CODE -->"
+          } >> "$NOTES_FILE"
+
+          ASSETS=("$APK_PATH")
+          if [ "$HAS_PATCH" = "true" ] && [ -f "update.patch" ] && [ -f "update-meta.json" ]; then
+            ASSETS+=("update.patch" "update-meta.json")
+          fi
+
+          gh release create "$NEXT_TAG" "${ASSETS[@]}" \
             --title "Velo $NEXT_TAG" \
-            --notes-file "$RUNNER_TEMP/release_notes.md" \
+            --notes-file "$NOTES_FILE" \
             --latest
 
-      - name: Clean up temporary keystore
+      - name: Clean up temporary files
         if: always()
-        run: rm -f "$RUNNER_TEMP/ci-release.jks"
+        run: rm -rf "$RUNNER_TEMP/ci-release.jks" "$RUNNER_TEMP/prev_release"

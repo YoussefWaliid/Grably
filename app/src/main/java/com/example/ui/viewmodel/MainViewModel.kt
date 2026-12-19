@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.R
 import com.example.VeloApp
 import com.example.data.local.DownloadEntity
@@ -35,13 +36,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app: VeloApp = application as VeloApp
-    val playerHolder = PlayerControllerHolder(application)
+    val playerHolder = PlayerControllerHolder(application, app.preferencesRepository)
 
     val preferences: StateFlow<AppPreferences> = app.preferencesRepository.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
@@ -144,6 +144,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingInstallApk: File? = null
     private var updateDownloadJob: Job? = null
+    private var extractJob: Job? = null
+    private var previewJob: Job? = null
     private var startupUpdateChecked = false
 
     init {
@@ -171,8 +173,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearUrlInput() {
+        cancelInFlightExtraction()
         _urlInput.value = ""
         _parseState.value = ParseUiState.Idle
+    }
+
+    private fun cancelInFlightExtraction() {
+        extractJob?.cancel()
+        extractJob = null
+        previewJob?.cancel()
+        previewJob = null
+        app.mediaExtractor.cancelCurrent()
     }
 
     fun onClipboardTextFound(rawText: String?) {
@@ -208,30 +219,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _parseState.value = ParseUiState.Error(R.string.error_invalid_link)
             return
         }
+
+        // Cancel any stale extraction job immediately before starting the new link
+        cancelInFlightExtraction()
+        _urlInput.value = validUrl
+
+        // Instant hit from LRU memory cache — 0ms!
+        app.mediaExtractor.getCachedInfo(validUrl)?.let { cached ->
+            _parseState.value = ParseUiState.Ready(cached)
+            return
+        }
+
         if (!FormatUtils.isNetworkConnected(app)) {
             _parseState.value = ParseUiState.Error(R.string.error_no_internet)
             return
         }
 
-        _urlInput.value = validUrl
-        _parseState.value = ParseUiState.Loading
+        _parseState.value = ParseUiState.Loading(url = validUrl)
 
-        viewModelScope.launch {
+        // Fire fast lightweight oEmbed preview concurrently so shimmer card populates immediately
+        previewJob = viewModelScope.launch {
+            val preview = app.mediaExtractor.fetchQuickPreview(validUrl)
+            if (preview != null && _parseState.value is ParseUiState.Loading) {
+                val curr = _parseState.value as ParseUiState.Loading
+                if (curr.url == validUrl) {
+                    _parseState.value = curr.copy(
+                        previewTitle = preview.title,
+                        previewChannel = preview.channel,
+                        previewThumbnail = preview.thumbnailUrl
+                    )
+                }
+            }
+        }
+
+        extractJob = viewModelScope.launch {
             val ready = app.ensureEngineInitialized()
             if (!ready) {
                 _parseState.value = ParseUiState.Error(R.string.error_engine_unavailable)
                 return@launch
             }
             val result = app.mediaExtractor.fetchMediaInfo(validUrl)
+            previewJob?.cancel()
             result.onSuccess { info ->
                 _parseState.value = ParseUiState.Ready(info)
             }.onFailure {
-                _parseState.value = ParseUiState.Error(R.string.error_extract_failed)
+                // Only report error if this extraction wasn't cancelled by a newer URL
+                val curr = _parseState.value
+                if (curr is ParseUiState.Loading && curr.url == validUrl) {
+                    _parseState.value = ParseUiState.Error(R.string.error_extract_failed)
+                }
             }
         }
     }
 
     fun dismissFormatSheet() {
+        cancelInFlightExtraction()
         _parseState.value = ParseUiState.Idle
     }
 
@@ -342,6 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (item.id > 0L) {
                 app.downloadRepository.deleteById(item.id)
             }
+            app.preferencesRepository.clearResumePosition(item.contentUri)
             if (playbackState.value.currentItem?.contentUri == item.contentUri) {
                 playerHolder.stopAndClear()
                 _showPlayerScreen.value = false
@@ -370,7 +413,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playMediaItem(item: LocalMediaItem) {
-        playerHolder.playItem(item)
+        val queue = libraryItems.value.ifEmpty { listOf(item) }
+        playerHolder.playItem(item, queue)
         _showPlayerScreen.value = true
     }
 
@@ -380,16 +424,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun switchToBackgroundAudioMode() {
+        _showPlayerScreen.value = false
+    }
+
     fun closePlayerScreen(stopAudio: Boolean = false) {
         _showPlayerScreen.value = false
+        playerHolder.persistCurrentPosition()
         val isVideo = playbackState.value.currentItem?.kind == MediaKind.VIDEO
-        if (stopAudio || isVideo) {
-            if (stopAudio) {
-                playerHolder.stopAndClear()
-            } else if (playbackState.value.isPlaying) {
-                // Keep background playback running for audio; pause video when minimized
-                playerHolder.togglePlayPause()
-            }
+        if (stopAudio) {
+            playerHolder.stopAndClear()
+        } else if (isVideo && playbackState.value.isPlaying) {
+            playerHolder.togglePlayPause()
         }
     }
 
@@ -439,7 +485,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.preferencesRepository.setAutoCheckUpdates(enabled)
     }
 
-    // Auto-Updater actions
+    // Auto-Updater actions (delta patch preferred with seamless full-APK fallback)
     fun checkForUpdates(silent: Boolean) {
         if (!silent) {
             _updateState.value = UpdateState.Checking
@@ -450,7 +496,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             when (val result = app.autoUpdater.checkForUpdate()) {
                 is CheckResult.UpdateAvailable -> {
-                    _updateState.value = UpdateState.Available(result.info)
+                    val useDelta = !result.info.patchDownloadUrl.isNullOrBlank() &&
+                        result.info.patchFromVersionCode == BuildConfig.VERSION_CODE &&
+                        result.info.patchSizeBytes > 0L
+                    _updateState.value = UpdateState.Available(result.info, willUseDeltaPatch = useDelta)
                     _showUpdateSheet.value = true
                 }
                 CheckResult.UpToDate -> {
@@ -478,25 +527,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showUpdateSheet.value = false
         val current = _updateState.value
         if (current is UpdateState.Downloading) {
-            _updateState.value = UpdateState.Available(current.info)
+            _updateState.value = UpdateState.Available(current.info, willUseDeltaPatch = current.isDeltaPatch)
         }
     }
 
     fun startUpdateDownload(info: UpdateInfo) {
         updateDownloadJob?.cancel()
+        val useDelta = !info.patchDownloadUrl.isNullOrBlank() &&
+            info.patchFromVersionCode == BuildConfig.VERSION_CODE &&
+            info.patchSizeBytes > 0L
+
         _updateState.value = UpdateState.Downloading(
             info = info,
             progressPercent = 0,
             downloadedBytes = 0L,
-            totalBytes = info.apkSizeBytes
+            totalBytes = if (useDelta) info.patchSizeBytes else info.apkSizeBytes,
+            isDeltaPatch = useDelta,
+            isApplyingPatch = false
         )
         updateDownloadJob = viewModelScope.launch {
-            val result = app.autoUpdater.downloadApk(info) { pct, done, total ->
+            val result = app.autoUpdater.downloadAndPrepareApk(info) { pct, done, total, isDelta, isApplying ->
                 _updateState.value = UpdateState.Downloading(
                     info = info,
                     progressPercent = pct,
                     downloadedBytes = done,
-                    totalBytes = total
+                    totalBytes = total,
+                    isDeltaPatch = isDelta,
+                    isApplyingPatch = isApplying
                 )
             }
             result.onSuccess { apkFile ->
@@ -540,6 +597,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        cancelInFlightExtraction()
         playerHolder.release()
         super.onCleared()
     }

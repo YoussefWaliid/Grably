@@ -94,6 +94,19 @@
     <string name="player_error">تعذر تشغيل هذا الملف.</string>
     <string name="player_audio_subtitle">مقطع صوتي محفوظ</string>
     <string name="player_fullscreen">تغيير أبعاد العرض</string>
+    <string name="player_aspect_fit">ملاءمة</string>
+    <string name="player_aspect_fill">ملء</string>
+    <string name="player_aspect_zoom">تكبير</string>
+    <string name="player_lock">قفل التحكم</string>
+    <string name="player_unlock">اضغط لفك القفل</string>
+    <string name="player_brightness">السطوع</string>
+    <string name="player_volume">الصوت</string>
+    <string name="player_background_audio">تشغيل في الخلفية</string>
+    <string name="player_rotate">تدوير الشاشة</string>
+    <string name="player_next">التالي</string>
+    <string name="player_previous">السابق</string>
+    <string name="player_resumed_notice">تم الاستئناف من %1$s</string>
+    <string name="loading_formats_hint">جارٍ جلب الجودات المتاحة…</string>
 
     <!-- Settings -->
     <string name="settings_title">الإعدادات</string>
@@ -137,6 +150,8 @@
     <string name="update_now">تحديث الآن</string>
     <string name="update_later">لاحقاً</string>
     <string name="update_downloading">جارٍ تنزيل التحديث…</string>
+    <string name="update_applying_patch">جارٍ تطبيق التحديث الذكي…</string>
+    <string name="update_smart_badge">تحديث ذكي · %1$s</string>
     <string name="update_launching_installer">جارٍ فتح المثبت…</string>
     <string name="update_failed">تعذر التحقق من التحديث. حاول لاحقاً.</string>
     <string name="update_download_failed">فشل التنزيل. تحقق من الاتصال وحاول مجدداً.</string>

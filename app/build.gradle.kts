@@ -28,6 +28,11 @@ val ciUpdateApiUrl: String =
     ?.replace("\"", "\\\"")
     ?: ""
 
+val ciAbiFilter: String? =
+  ((project.findProperty("ABI_FILTER") as String?) ?: System.getenv("ABI_FILTER"))
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
@@ -41,6 +46,12 @@ android {
 
     buildConfigField("String", "UPDATE_API_URL", "\"$ciUpdateApiUrl\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    if (ciAbiFilter != null) {
+      ndk {
+        abiFilters.addAll(ciAbiFilter.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -65,6 +76,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

@@ -94,6 +94,19 @@
     <string name="player_error">Could not play this file.</string>
     <string name="player_audio_subtitle">Saved Audio Track</string>
     <string name="player_fullscreen">Toggle fit mode</string>
+    <string name="player_aspect_fit">Fit</string>
+    <string name="player_aspect_fill">Fill</string>
+    <string name="player_aspect_zoom">Zoom</string>
+    <string name="player_lock">Lock controls</string>
+    <string name="player_unlock">Tap to unlock</string>
+    <string name="player_brightness">Brightness</string>
+    <string name="player_volume">Volume</string>
+    <string name="player_background_audio">Play in background</string>
+    <string name="player_rotate">Rotate screen</string>
+    <string name="player_next">Next</string>
+    <string name="player_previous">Previous</string>
+    <string name="player_resumed_notice">Resumed from %1$s</string>
+    <string name="loading_formats_hint">Loading available qualities…</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -137,6 +150,8 @@
     <string name="update_now">Update Now</string>
     <string name="update_later">Later</string>
     <string name="update_downloading">Downloading update…</string>
+    <string name="update_applying_patch">Applying smart update…</string>
+    <string name="update_smart_badge">Smart update · %1$s</string>
     <string name="update_launching_installer">Opening installer…</string>
     <string name="update_failed">Update check failed. Please try again later.</string>
     <string name="update_download_failed">Download failed. Check your connection and retry.</string>

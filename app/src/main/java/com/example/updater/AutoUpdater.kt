@@ -34,6 +34,15 @@ data class ReleaseResponseDto(
     @Json(name = "assets") val assets: List<ReleaseAssetDto> = emptyList()
 )
 
+@JsonClass(generateAdapter = true)
+data class UpdateMetaDto(
+    @Json(name = "fromVersionCode") val fromVersionCode: Int = 0,
+    @Json(name = "toVersionCode") val toVersionCode: Int = 0,
+    @Json(name = "patchName") val patchName: String = "update.patch",
+    @Json(name = "patchSize") val patchSize: Long = 0L,
+    @Json(name = "fullApkSize") val fullApkSize: Long = 0L
+)
+
 sealed interface CheckResult {
     data class UpdateAvailable(val info: UpdateInfo) : CheckResult
     data object UpToDate : CheckResult
@@ -54,21 +63,20 @@ class AutoUpdater(private val context: Context) {
         .build()
 
     private val releaseAdapter = moshi.adapter(ReleaseResponseDto::class.java)
+    private val metaAdapter = moshi.adapter(UpdateMetaDto::class.java)
 
     private val updatesDir: File
         get() = File(context.cacheDir, "updates").apply { mkdirs() }
 
     /**
-     * Deletes previously downloaded update APK files from cacheDir/updates/.
+     * Deletes previously downloaded update APK and patch files from cacheDir/updates/.
      */
     fun cleanupOldApks() {
         runCatching {
             val dir = File(context.cacheDir, "updates")
             if (dir.exists()) {
                 dir.listFiles()?.forEach { file ->
-                    if (file.isFile && (file.extension.equals("apk", true) || file.extension.equals("tmp", true))) {
-                        file.delete()
-                    }
+                    if (file.isFile) file.delete()
                 }
             }
         }
@@ -112,6 +120,21 @@ class AutoUpdater(private val context: Context) {
 
                 if (!isNewer) return@withContext CheckResult.UpToDate
 
+                // Check optional delta patch metadata + asset
+                var patchUrl: String? = null
+                var patchSize = 0L
+                var patchFromVc: Int? = null
+                val metaAsset = dto.assets.firstOrNull { it.name.equals("update-meta.json", true) }
+                val patchAsset = dto.assets.firstOrNull { it.name.equals("update.patch", true) }
+                if (metaAsset != null && patchAsset != null && metaAsset.downloadUrl.startsWith("https://")) {
+                    val meta = fetchMeta(metaAsset.downloadUrl)
+                    if (meta != null && meta.fromVersionCode == BuildConfig.VERSION_CODE && patchAsset.size > 0L) {
+                        patchUrl = patchAsset.downloadUrl
+                        patchSize = patchAsset.size
+                        patchFromVc = meta.fromVersionCode
+                    }
+                }
+
                 val sanitizedNotes = sanitizeReleaseNotes(dto.body)
                 CheckResult.UpdateAvailable(
                     UpdateInfo(
@@ -120,7 +143,10 @@ class AutoUpdater(private val context: Context) {
                         releaseNotes = sanitizedNotes,
                         apkDownloadUrl = apkAsset.downloadUrl,
                         apkSizeBytes = apkAsset.size,
-                        fileName = "velo_update_${remoteVersionName.replace(Regex("[^0-9A-Za-z._-]"), "_")}.apk"
+                        fileName = "velo_update_${remoteVersionName.replace(Regex("[^0-9A-Za-z._-]"), "_")}.apk",
+                        patchDownloadUrl = patchUrl,
+                        patchSizeBytes = patchSize,
+                        patchFromVersionCode = patchFromVc
                     )
                 )
             }
@@ -129,30 +155,86 @@ class AutoUpdater(private val context: Context) {
         }
     }
 
-    suspend fun downloadApk(
+    private fun fetchMeta(url: String): UpdateMetaDto? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "VeloApp/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val text = resp.body?.string().orEmpty()
+                if (text.isBlank()) null else metaAdapter.fromJson(text)
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Prefers downloading and applying a compact delta patch when it matches the installed versionCode.
+     * Falls back seamlessly to downloading the full APK if the patch is missing, incompatible, or fails verification.
+     */
+    suspend fun downloadAndPrepareApk(
         info: UpdateInfo,
-        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long, isDelta: Boolean, isApplying: Boolean) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        cleanupOldApks()
+        val finalFile = File(updatesDir, info.fileName)
+
+        // Step 1: Attempt delta patch first when compatible
+        val canTryPatch = !info.patchDownloadUrl.isNullOrBlank() &&
+            info.patchFromVersionCode == BuildConfig.VERSION_CODE &&
+            info.patchSizeBytes > 0L
+
+        if (canTryPatch) {
+            val patchFile = File(updatesDir, "update.patch")
+            val dlResult = streamDownload(info.patchDownloadUrl!!, patchFile, info.patchSizeBytes) { pct, done, total ->
+                onProgress(pct, done, total, true, false)
+            }
+            if (dlResult.isSuccess) {
+                onProgress(100, info.patchSizeBytes, info.patchSizeBytes, true, true)
+                val patchOutcome = DeltaPatcher.applyPatch(
+                    context = context,
+                    patchFile = patchFile,
+                    outputApk = finalFile,
+                    expectedVersionCode = BuildConfig.VERSION_CODE
+                )
+                runCatching { patchFile.delete() }
+                if (patchOutcome is DeltaPatcher.PatchResult.Success) {
+                    return@withContext Result.success(patchOutcome.apkFile)
+                }
+            } else {
+                runCatching { patchFile.delete() }
+            }
+        }
+
+        // Step 2: Seamless fallback to full APK download
         if (!info.apkDownloadUrl.startsWith("https://")) {
             return@withContext Result.failure(IllegalArgumentException("invalid_update"))
         }
+        streamDownload(info.apkDownloadUrl, finalFile, info.apkSizeBytes) { pct, done, total ->
+            onProgress(pct, done, total, false, false)
+        }
+    }
 
-        cleanupOldApks()
-        val tempFile = File(updatesDir, "${info.fileName}.tmp")
-        val finalFile = File(updatesDir, info.fileName)
-
-        return@withContext try {
+    private fun streamDownload(
+        url: String,
+        targetFile: File,
+        fallbackTotalBytes: Long,
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): Result<File> {
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+        return try {
             val request = Request.Builder()
-                .url(info.apkDownloadUrl)
+                .url(url)
                 .header("User-Agent", "VeloApp/${BuildConfig.VERSION_NAME}")
                 .build()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(IllegalStateException("download_http_error"))
+                    return Result.failure(IllegalStateException("download_http_error"))
                 }
-                val body = response.body ?: return@withContext Result.failure(IllegalStateException("empty_body"))
-                val total = if (body.contentLength() > 0L) body.contentLength() else info.apkSizeBytes
+                val body = response.body ?: return Result.failure(IllegalStateException("empty_body"))
+                val total = if (body.contentLength() > 0L) body.contentLength() else fallbackTotalBytes
 
                 var downloaded = 0L
                 var lastPercent = -1
@@ -175,13 +257,13 @@ class AutoUpdater(private val context: Context) {
                     }
                 }
 
-                if (finalFile.exists()) finalFile.delete()
-                if (!tempFile.renameTo(finalFile)) {
-                    tempFile.copyTo(finalFile, overwrite = true)
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
                     tempFile.delete()
                 }
                 onProgress(100, downloaded, maxOf(total, downloaded))
-                Result.success(finalFile)
+                Result.success(targetFile)
             }
         } catch (t: Throwable) {
             runCatching { tempFile.delete() }
@@ -254,9 +336,6 @@ class AutoUpdater(private val context: Context) {
         return match?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
-    /**
-     * Strips URLs, repo identifiers, and markdown links from release notes before displaying.
-     */
     private fun sanitizeReleaseNotes(raw: String?): String {
         if (raw.isNullOrBlank()) return "• Performance improvements and bug fixes."
         val cleaned = raw
@@ -264,7 +343,11 @@ class AutoUpdater(private val context: Context) {
             .replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1")
             .lines()
             .map { it.trim() }
-            .filter { it.isNotBlank() && !it.startsWith("<!--") && !it.contains("github.com", true) }
+            .filter {
+                it.isNotBlank() &&
+                    !it.startsWith("<!--") &&
+                    !it.contains("github.com", true)
+            }
             .take(8)
             .joinToString("\n")
         return cleaned.ifBlank { "• Performance improvements and bug fixes." }

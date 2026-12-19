@@ -70,10 +70,12 @@ fun UpdateAvailableSheet(
             when (state) {
                 is UpdateState.Available -> UpdateContent(
                     info = state.info,
+                    willUseDeltaPatch = state.willUseDeltaPatch,
                     isDownloading = false,
+                    isApplyingPatch = false,
                     progressPercent = 0,
                     downloadedBytes = 0L,
-                    totalBytes = state.info.apkSizeBytes,
+                    totalBytes = if (state.willUseDeltaPatch) state.info.patchSizeBytes else state.info.apkSizeBytes,
                     isReady = false,
                     errorResId = null,
                     onUpdateNow = { onUpdateNow(state.info) },
@@ -82,7 +84,9 @@ fun UpdateAvailableSheet(
                 )
                 is UpdateState.Downloading -> UpdateContent(
                     info = state.info,
+                    willUseDeltaPatch = state.isDeltaPatch,
                     isDownloading = true,
+                    isApplyingPatch = state.isApplyingPatch,
                     progressPercent = state.progressPercent,
                     downloadedBytes = state.downloadedBytes,
                     totalBytes = state.totalBytes,
@@ -94,7 +98,9 @@ fun UpdateAvailableSheet(
                 )
                 is UpdateState.ReadyToInstall -> UpdateContent(
                     info = state.info,
+                    willUseDeltaPatch = false,
                     isDownloading = false,
+                    isApplyingPatch = false,
                     progressPercent = 100,
                     downloadedBytes = state.info.apkSizeBytes,
                     totalBytes = state.info.apkSizeBytes,
@@ -108,7 +114,9 @@ fun UpdateAvailableSheet(
                     if (state.info != null) {
                         UpdateContent(
                             info = state.info,
+                            willUseDeltaPatch = false,
                             isDownloading = false,
+                            isApplyingPatch = false,
                             progressPercent = 0,
                             downloadedBytes = 0L,
                             totalBytes = state.info.apkSizeBytes,
@@ -129,7 +137,9 @@ fun UpdateAvailableSheet(
 @Composable
 private fun UpdateContent(
     info: UpdateInfo,
+    willUseDeltaPatch: Boolean,
     isDownloading: Boolean,
+    isApplyingPatch: Boolean,
     progressPercent: Int,
     downloadedBytes: Long,
     totalBytes: Long,
@@ -164,8 +174,11 @@ private fun UpdateContent(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(8.dp)
@@ -177,12 +190,18 @@ private fun UpdateContent(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
-                if (info.apkSizeBytes > 0L) {
-                    Spacer(modifier = Modifier.width(8.dp))
+                val sizeLabel = if (willUseDeltaPatch && info.patchSizeBytes > 0L) {
+                    stringResource(R.string.update_smart_badge, FormatUtils.formatBytes(info.patchSizeBytes))
+                } else if (info.apkSizeBytes > 0L) {
+                    stringResource(R.string.update_size, FormatUtils.formatBytes(info.apkSizeBytes))
+                } else {
+                    ""
+                }
+                if (sizeLabel.isNotBlank()) {
                     Text(
-                        text = stringResource(R.string.update_size, FormatUtils.formatBytes(info.apkSizeBytes)),
+                        text = sizeLabel,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (willUseDeltaPatch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -237,27 +256,40 @@ private fun UpdateContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.update_downloading),
+                text = stringResource(if (isApplyingPatch) R.string.update_applying_patch else R.string.update_downloading),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Text(
-                text = "$progressPercent%",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
+            if (!isApplyingPatch) {
+                Text(
+                    text = "$progressPercent%",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { progressPercent / 100f },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp)),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
-        if (totalBytes > 0L) {
+        if (isApplyingPatch) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { progressPercent / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        }
+        if (!isApplyingPatch && totalBytes > 0L) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "${FormatUtils.formatBytes(downloadedBytes)} / ${FormatUtils.formatBytes(totalBytes)}",
@@ -294,6 +326,7 @@ private fun UpdateContent(
         ) {
             Text(
                 text = when {
+                    isApplyingPatch -> stringResource(R.string.update_applying_patch)
                     isDownloading -> stringResource(R.string.update_downloading)
                     isReady -> stringResource(R.string.update_launching_installer)
                     else -> stringResource(R.string.update_now)

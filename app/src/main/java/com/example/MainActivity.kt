@@ -276,6 +276,7 @@ private fun VeloRoot(
             isInPipMode = isInPipMode,
             canEnterPip = canEnterPip,
             onEnterPip = onEnterPip,
+            onSwitchToBackgroundAudio = { viewModel.switchToBackgroundAudioMode() },
             onDismiss = { viewModel.closePlayerScreen(stopAudio = false) }
         )
         return

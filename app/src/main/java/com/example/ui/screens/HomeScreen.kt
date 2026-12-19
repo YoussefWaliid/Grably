@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -88,11 +95,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
-    val isLoading = parseState is ParseUiState.Loading
+    val loadingState = parseState as? ParseUiState.Loading
+    val isLoading = loadingState != null
     val errorResId = (parseState as? ParseUiState.Error)?.messageResId
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Subtle ambient atmospheric artwork at the top
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,7 +132,6 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
-            // Hero headline
             item {
                 Column(
                     modifier = Modifier
@@ -147,7 +153,6 @@ fun HomeScreen(
                 }
             }
 
-            // Clipboard auto-detection banner
             item {
                 AnimatedVisibility(
                     visible = clipboardUrl != null,
@@ -222,7 +227,6 @@ fun HomeScreen(
                 }
             }
 
-            // Primary URL Input Card
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -343,7 +347,16 @@ fun HomeScreen(
                 }
             }
 
-            // Recent Downloads preview (when available)
+            // Instant shimmer preview card while yt-dlp finishes loading formats
+            if (loadingState != null) {
+                item {
+                    InstantPreviewShimmerCard(
+                        loading = loadingState,
+                        modifier = Modifier.widthIn(max = 600.dp)
+                    )
+                }
+            }
+
             if (recentDownloads.isNotEmpty()) {
                 item {
                     Row(
@@ -380,8 +393,7 @@ fun HomeScreen(
                         modifier = Modifier.widthIn(max = 600.dp)
                     )
                 }
-            } else {
-                // Quick feature tips for crisp first-launch onboarding
+            } else if (loadingState == null) {
                 item {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -410,6 +422,120 @@ fun HomeScreen(
             }
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun InstantPreviewShimmerCard(
+    loading: ParseUiState.Loading,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmerAlpha"
+    )
+    val shimmerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("loading_preview_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(116.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(shimmerColor)
+                ) {
+                    if (!loading.previewThumbnail.isNullOrBlank()) {
+                        AsyncImage(
+                            model = loading.previewThumbnail,
+                            contentDescription = loading.previewTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    if (!loading.previewTitle.isNullOrBlank()) {
+                        Text(
+                            text = loading.previewTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.9f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(shimmerColor)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.6f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(shimmerColor)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (!loading.previewChannel.isNullOrBlank()) {
+                        Text(
+                            text = loading.previewChannel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.45f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(shimmerColor)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                repeat(4) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(shimmerColor)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.loading_formats_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

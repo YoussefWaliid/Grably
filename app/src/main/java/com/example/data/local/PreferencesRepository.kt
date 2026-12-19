@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -12,7 +13,9 @@ import com.example.data.model.AppPreferences
 import com.example.data.model.AppThemeMode
 import com.example.data.model.MediaKind
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.veloDataStore: DataStore<Preferences> by preferencesDataStore(name = "velo_prefs")
 
@@ -27,6 +30,8 @@ class PreferencesRepository(private val context: Context) {
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val CLIPBOARD_AUTO_DETECT = booleanPreferencesKey("clipboard_auto_detect")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+        val RESUME_POSITIONS_JSON = stringPreferencesKey("resume_positions_json")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.veloDataStore.data.map { prefs ->
@@ -43,8 +48,54 @@ class PreferencesRepository(private val context: Context) {
             preferredAudioBitrate = prefs[Keys.PREFERRED_AUDIO_BITRATE] ?: 192,
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             clipboardAutoDetect = prefs[Keys.CLIPBOARD_AUTO_DETECT] ?: true,
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f
         )
+    }
+
+    suspend fun getPlaybackSpeed(): Float {
+        return context.veloDataStore.data.first()[Keys.PLAYBACK_SPEED] ?: 1.0f
+    }
+
+    suspend fun setPlaybackSpeed(speed: Float) {
+        context.veloDataStore.edit { it[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
+    }
+
+    suspend fun getResumePosition(mediaKey: String): Long {
+        val raw = context.veloDataStore.data.first()[Keys.RESUME_POSITIONS_JSON] ?: return 0L
+        return runCatching {
+            JSONObject(raw).optLong(mediaKey, 0L)
+        }.getOrDefault(0L)
+    }
+
+    suspend fun saveResumePosition(mediaKey: String, positionMs: Long, durationMs: Long) {
+        context.veloDataStore.edit { prefs ->
+            val obj = runCatching {
+                JSONObject(prefs[Keys.RESUME_POSITIONS_JSON] ?: "{}")
+            }.getOrDefault(JSONObject())
+
+            // Clear entry if finished (>= 95%) or near start (< 3s)
+            if (positionMs < 3_000L || (durationMs > 0L && positionMs >= (durationMs * 0.95).toLong())) {
+                obj.remove(mediaKey)
+            } else {
+                obj.put(mediaKey, positionMs)
+                // Keep store compact (max 80 entries)
+                if (obj.length() > 80) {
+                    val firstKey = obj.keys().next()
+                    obj.remove(firstKey)
+                }
+            }
+            prefs[Keys.RESUME_POSITIONS_JSON] = obj.toString()
+        }
+    }
+
+    suspend fun clearResumePosition(mediaKey: String) {
+        context.veloDataStore.edit { prefs ->
+            val raw = prefs[Keys.RESUME_POSITIONS_JSON] ?: return@edit
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@edit
+            obj.remove(mediaKey)
+            prefs[Keys.RESUME_POSITIONS_JSON] = obj.toString()
+        }
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
