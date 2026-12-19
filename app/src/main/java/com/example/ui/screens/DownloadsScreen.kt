@@ -1,12 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,21 +21,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cancel
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,14 +39,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,7 +87,6 @@ fun DownloadsScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxSize()
     ) {
-        // Filter row + Clear completed action
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -101,19 +101,19 @@ fun DownloadsScreen(
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
             ) {
-                DownloadsFilterChip(
+                MinimalPillFilter(
                     label = stringResource(R.string.filter_all),
                     selected = activeFilter == DownloadsFilter.ALL,
                     onClick = { onFilterChange(DownloadsFilter.ALL) },
                     tag = "downloads_filter_all"
                 )
-                DownloadsFilterChip(
+                MinimalPillFilter(
                     label = stringResource(R.string.filter_active),
                     selected = activeFilter == DownloadsFilter.ACTIVE,
                     onClick = { onFilterChange(DownloadsFilter.ACTIVE) },
                     tag = "downloads_filter_active"
                 )
-                DownloadsFilterChip(
+                MinimalPillFilter(
                     label = stringResource(R.string.filter_completed),
                     selected = activeFilter == DownloadsFilter.COMPLETED,
                     onClick = { onFilterChange(DownloadsFilter.COMPLETED) },
@@ -126,8 +126,9 @@ fun DownloadsScreen(
                     modifier = Modifier.testTag("clear_completed_button")
                 ) {
                     Text(
-                        text = stringResource(R.string.action_clear_history),
-                        style = MaterialTheme.typography.labelMedium,
+                        text = stringResource(R.string.action_clear_short),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -151,10 +152,10 @@ fun DownloadsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Downloading,
+                            imageVector = Icons.Rounded.DownloadDone,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                            modifier = Modifier.size(34.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(16.dp))
@@ -192,29 +193,61 @@ fun DownloadsScreen(
                         modifier = Modifier.widthIn(max = 680.dp)
                     )
                 }
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                item { Spacer(modifier = Modifier.height(18.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun DownloadsFilterChip(
+internal fun MinimalPillFilter(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     tag: String
 ) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.primary
-        ),
-        modifier = Modifier.testTag(tag)
+    val bg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onBackground
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        label = "filterPillBg"
     )
+    val fg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.background
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "filterPillFg"
+    )
+
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(100.dp),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(40.dp)
+            .clip(RoundedCornerShape(100.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 18.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = fg,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
 }
 
 @Composable
@@ -236,15 +269,7 @@ private fun DownloadItemCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (status == DownloadStatus.DOWNLOADING) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        ),
+        shape = RoundedCornerShape(22.dp),
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize()
@@ -255,8 +280,8 @@ private fun DownloadItemCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(width = 82.dp, height = 54.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(width = 92.dp, height = 60.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     if (!entity.thumbnailUrl.isNullOrBlank()) {
@@ -280,25 +305,45 @@ private fun DownloadItemCard(
                             modifier = Modifier.matchParentSize()
                         )
                     }
+                    if (status == DownloadStatus.COMPLETED) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.56f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = entity.title,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        StatusBadge(status = status)
-                        Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatusDotLabel(status = status)
                         Text(
                             text = entity.formatLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -306,27 +351,45 @@ private fun DownloadItemCard(
 
             if (isActive || status == DownloadStatus.PAUSED) {
                 Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { (entity.progressPercent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = if (status == DownloadStatus.PAUSED) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                val isIndeterminate = status == DownloadStatus.QUEUED ||
+                    status == DownloadStatus.PROCESSING ||
+                    (status == DownloadStatus.DOWNLOADING && entity.progressPercent <= 0)
+
+                if (isIndeterminate) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        strokeCap = StrokeCap.Round
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { (entity.progressPercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = if (status == DownloadStatus.PAUSED) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        strokeCap = StrokeCap.Round
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val infoLine = when {
-                        status == DownloadStatus.PROCESSING -> stringResource(R.string.status_processing)
+                        status == DownloadStatus.PROCESSING ->
+                            entity.speedText.ifBlank { stringResource(R.string.status_converting) }
                         status == DownloadStatus.PAUSED -> stringResource(R.string.status_paused)
                         entity.speedText.isNotBlank() && entity.etaText.isNotBlank() ->
                             stringResource(R.string.downloads_speed_eta, entity.speedText, entity.etaText)
@@ -337,38 +400,55 @@ private fun DownloadItemCard(
                     Text(
                         text = infoLine,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "${entity.progressPercent}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (!isIndeterminate) {
+                        Text(
+                            text = "${entity.progressPercent}%",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
             if (status == DownloadStatus.FAILED) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 val errText = when (entity.errorCode) {
                     "error_no_internet" -> stringResource(R.string.error_no_internet)
                     "error_insufficient_storage" -> stringResource(R.string.error_insufficient_storage)
                     "error_engine_unavailable" -> stringResource(R.string.error_engine_unavailable)
+                    "error_ffmpeg_unavailable" -> stringResource(R.string.error_ffmpeg_unavailable)
+                    "error_http_forbidden" -> stringResource(R.string.error_http_forbidden)
+                    "error_format_unavailable" -> stringResource(R.string.error_format_unavailable)
+                    "error_network_timeout" -> stringResource(R.string.error_network_timeout)
+                    "error_save_failed" -> stringResource(R.string.error_save_failed)
                     else -> stringResource(R.string.error_download_failed)
                 }
-                Text(
-                    text = errText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
-            if (status == DownloadStatus.COMPLETED) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (status == DownloadStatus.COMPLETED) {
                     val folderText = if (entity.mediaKind == MediaKind.AUDIO) {
                         stringResource(R.string.downloads_saved_audio)
                     } else {
@@ -387,125 +467,103 @@ private fun DownloadItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row {
-                        IconButton(
-                            onClick = onPlay,
-                            modifier = Modifier.testTag("download_play_${entity.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.action_play),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(
-                            onClick = onShare,
-                            modifier = Modifier.testTag("download_share_${entity.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = stringResource(R.string.action_share),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag("download_delete_${entity.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = stringResource(R.string.action_remove),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
-            } else {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     when (status) {
+                        DownloadStatus.COMPLETED -> {
+                            SoftActionIcon(
+                                icon = Icons.Rounded.PlayArrow,
+                                description = stringResource(R.string.action_play),
+                                tint = MaterialTheme.colorScheme.primary,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                onClick = onPlay,
+                                tag = "download_play_${entity.id}"
+                            )
+                            SoftActionIcon(
+                                icon = Icons.Rounded.Share,
+                                description = stringResource(R.string.action_share),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = onShare,
+                                tag = "download_share_${entity.id}"
+                            )
+                            SoftActionIcon(
+                                icon = Icons.Rounded.DeleteOutline,
+                                description = stringResource(R.string.action_remove),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = onDelete,
+                                tag = "download_delete_${entity.id}"
+                            )
+                        }
                         DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
-                            IconButton(
+                            SoftActionIcon(
+                                icon = Icons.Rounded.Pause,
+                                description = stringResource(R.string.action_pause),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 onClick = onPause,
-                                modifier = Modifier.testTag("download_pause_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Pause,
-                                    contentDescription = stringResource(R.string.action_pause),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            IconButton(
+                                tag = "download_pause_${entity.id}"
+                            )
+                            SoftActionIcon(
+                                icon = Icons.Rounded.Close,
+                                description = stringResource(R.string.action_cancel),
+                                tint = MaterialTheme.colorScheme.error,
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
                                 onClick = onCancel,
-                                modifier = Modifier.testTag("download_cancel_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Cancel,
-                                    contentDescription = stringResource(R.string.action_cancel),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
+                                tag = "download_cancel_${entity.id}"
+                            )
                         }
                         DownloadStatus.PAUSED -> {
-                            IconButton(
+                            SoftActionIcon(
+                                icon = Icons.Rounded.PlayArrow,
+                                description = stringResource(R.string.action_resume),
+                                tint = MaterialTheme.colorScheme.primary,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 onClick = onResume,
-                                modifier = Modifier.testTag("download_resume_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.action_resume),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            IconButton(
+                                tag = "download_resume_${entity.id}"
+                            )
+                            SoftActionIcon(
+                                icon = Icons.Rounded.Close,
+                                description = stringResource(R.string.action_cancel),
+                                tint = MaterialTheme.colorScheme.error,
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
                                 onClick = onCancel,
-                                modifier = Modifier.testTag("download_cancel_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Cancel,
-                                    contentDescription = stringResource(R.string.action_cancel),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
+                                tag = "download_cancel_${entity.id}"
+                            )
                         }
                         DownloadStatus.FAILED -> {
-                            IconButton(
+                            SoftActionIcon(
+                                icon = Icons.Rounded.Refresh,
+                                description = stringResource(R.string.action_retry),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                containerColor = MaterialTheme.colorScheme.primary,
                                 onClick = onRetry,
-                                modifier = Modifier.testTag("download_retry_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.action_retry),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            IconButton(
+                                tag = "download_retry_${entity.id}"
+                            )
+                            SoftActionIcon(
+                                icon = Icons.Rounded.DeleteOutline,
+                                description = stringResource(R.string.action_remove),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 onClick = onDelete,
-                                modifier = Modifier.testTag("download_delete_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = stringResource(R.string.action_remove),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                                tag = "download_delete_${entity.id}"
+                            )
                         }
                         DownloadStatus.CANCELLED -> {
-                            IconButton(
+                            SoftActionIcon(
+                                icon = Icons.Rounded.DeleteOutline,
+                                description = stringResource(R.string.action_remove),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 onClick = onDelete,
-                                modifier = Modifier.testTag("download_delete_${entity.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = stringResource(R.string.action_remove),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                                tag = "download_delete_${entity.id}"
+                            )
                         }
-                        else -> Unit
+                        DownloadStatus.PROCESSING -> Unit
                     }
                 }
             }
@@ -514,55 +572,57 @@ private fun DownloadItemCard(
 }
 
 @Composable
-private fun StatusBadge(status: DownloadStatus) {
-    val (labelRes, color, icon) = when (status) {
-        DownloadStatus.COMPLETED -> Triple(
-            R.string.status_completed,
-            MaterialTheme.colorScheme.primary,
-            Icons.Rounded.CheckCircle
-        )
-        DownloadStatus.FAILED -> Triple(
-            R.string.status_failed,
-            MaterialTheme.colorScheme.error,
-            Icons.Rounded.ErrorOutline
-        )
-        DownloadStatus.DOWNLOADING -> Triple(
-            R.string.status_downloading,
-            MaterialTheme.colorScheme.primary,
-            Icons.Rounded.Downloading
-        )
-        DownloadStatus.PROCESSING -> Triple(
-            R.string.status_processing,
-            MaterialTheme.colorScheme.secondary,
-            Icons.Rounded.DownloadDone
-        )
-        DownloadStatus.PAUSED -> Triple(
-            R.string.status_paused,
-            MaterialTheme.colorScheme.secondary,
-            Icons.Rounded.Pause
-        )
-        DownloadStatus.CANCELLED -> Triple(
-            R.string.status_cancelled,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            Icons.Rounded.Cancel
-        )
-        DownloadStatus.QUEUED -> Triple(
-            R.string.status_queued,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            Icons.Rounded.Downloading
-        )
+private fun SoftActionIcon(
+    icon: ImageVector,
+    description: String,
+    tint: Color,
+    containerColor: Color,
+    onClick: () -> Unit,
+    tag: String
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.testTag(tag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(containerColor)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusDotLabel(status: DownloadStatus) {
+    val (labelRes, color) = when (status) {
+        DownloadStatus.COMPLETED -> R.string.status_completed to MaterialTheme.colorScheme.secondary
+        DownloadStatus.FAILED -> R.string.status_failed to MaterialTheme.colorScheme.error
+        DownloadStatus.DOWNLOADING -> R.string.status_downloading to MaterialTheme.colorScheme.primary
+        DownloadStatus.PROCESSING -> R.string.status_converting to MaterialTheme.colorScheme.primary
+        DownloadStatus.PAUSED -> R.string.status_paused to MaterialTheme.colorScheme.tertiary
+        DownloadStatus.CANCELLED -> R.string.status_cancelled to MaterialTheme.colorScheme.onSurfaceVariant
+        DownloadStatus.QUEUED -> R.string.status_queued to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(13.dp)
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color)
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = stringResource(labelRes),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = color
         )
     }

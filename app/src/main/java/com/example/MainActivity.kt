@@ -18,9 +18,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,30 +34,34 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -65,10 +73,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -229,7 +241,6 @@ private fun VeloRoot(
 
     var showSettings by remember { mutableStateOf(false) }
 
-    // Request POST_NOTIFICATIONS runtime permission on Android 13+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -246,14 +257,12 @@ private fun VeloRoot(
         }
     }
 
-    // Collect one-shot snackbar events
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { resId ->
             snackbarHostState.showSnackbar(context.getString(resId))
         }
     }
 
-    // Auto-detect clipboard links whenever app resumes
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -326,35 +335,60 @@ private fun VeloRoot(
             topBar = {
                 TopAppBar(
                     title = {
-                        Row {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = when (selectedTab) {
                                     MainActivity.TAB_DOWNLOADS -> stringResource(R.string.downloads_title)
                                     MainActivity.TAB_LIBRARY -> stringResource(R.string.library_title)
                                     else -> stringResource(R.string.app_name)
                                 },
-                                style = MaterialTheme.typography.titleLarge
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
+                            if (selectedTab == MainActivity.TAB_HOME) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
                         }
                     },
                     actions = {
-                        IconButton(
-                            onClick = { showSettings = true },
-                            modifier = Modifier.testTag("top_bar_settings_button")
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.padding(end = 12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = stringResource(R.string.nav_settings)
-                            )
+                            IconButton(
+                                onClick = { showSettings = true },
+                                modifier = Modifier.testTag("top_bar_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.nav_settings),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+                        containerColor = MaterialTheme.colorScheme.background
                     )
                 )
             },
             bottomBar = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                ) {
                     MiniPlayerBar(
                         state = playbackState,
                         onOpen = { viewModel.openPlayerScreen() },
@@ -362,7 +396,7 @@ private fun VeloRoot(
                         onClose = { viewModel.playerHolder.stopAndClear() }
                     )
                     if (!useRail) {
-                        VeloNavigationBar(
+                        VeloFloatingNavBar(
                             selectedTab = selectedTab,
                             activeCount = activeCount,
                             onSelectTab = onSelectTab
@@ -457,7 +491,6 @@ private fun VeloRoot(
         }
     }
 
-    // Format selector bottom sheet
     val readyState = parseState as? ParseUiState.Ready
     if (readyState != null) {
         FormatSelectorSheet(
@@ -471,7 +504,6 @@ private fun VeloRoot(
         )
     }
 
-    // Silent auto-updater bottom sheet
     if (showUpdateSheet) {
         UpdateAvailableSheet(
             state = updateState,
@@ -481,7 +513,6 @@ private fun VeloRoot(
         )
     }
 
-    // Unknown sources permission dialog
     if (showUnknownSourcesDialog) {
         UnknownSourcesDialog(
             onOpenSettings = onOpenUnknownSourcesSettings,
@@ -491,58 +522,144 @@ private fun VeloRoot(
 }
 
 @Composable
-private fun VeloNavigationBar(
+private fun VeloFloatingNavBar(
     selectedTab: Int,
     activeCount: Int,
     onSelectTab: (Int) -> Unit
 ) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        NavigationBarItem(
-            selected = selectedTab == MainActivity.TAB_HOME,
-            onClick = { onSelectTab(MainActivity.TAB_HOME) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == MainActivity.TAB_HOME) Icons.Rounded.Home else Icons.Outlined.Home,
-                    contentDescription = stringResource(R.string.nav_home)
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(28.dp),
+            shadowElevation = 10.dp,
+            tonalElevation = 4.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(6.dp)
+            ) {
+                FloatingNavItem(
+                    label = stringResource(R.string.nav_home),
+                    selected = selectedTab == MainActivity.TAB_HOME,
+                    selectedIcon = Icons.Rounded.Home,
+                    unselectedIcon = Icons.Outlined.Home,
+                    badgeCount = 0,
+                    onClick = { onSelectTab(MainActivity.TAB_HOME) },
+                    tag = "nav_home",
+                    modifier = Modifier.weight(1f)
                 )
-            },
-            label = { Text(stringResource(R.string.nav_home)) },
-            modifier = Modifier.testTag("nav_home")
-        )
-        NavigationBarItem(
-            selected = selectedTab == MainActivity.TAB_DOWNLOADS,
-            onClick = { onSelectTab(MainActivity.TAB_DOWNLOADS) },
-            icon = {
+                FloatingNavItem(
+                    label = stringResource(R.string.nav_downloads),
+                    selected = selectedTab == MainActivity.TAB_DOWNLOADS,
+                    selectedIcon = Icons.Rounded.ArrowDownward,
+                    unselectedIcon = Icons.Outlined.ArrowDownward,
+                    badgeCount = activeCount,
+                    onClick = { onSelectTab(MainActivity.TAB_DOWNLOADS) },
+                    tag = "nav_downloads",
+                    modifier = Modifier.weight(1f)
+                )
+                FloatingNavItem(
+                    label = stringResource(R.string.nav_library),
+                    selected = selectedTab == MainActivity.TAB_LIBRARY,
+                    selectedIcon = Icons.Rounded.PlayCircle,
+                    unselectedIcon = Icons.Outlined.PlayCircle,
+                    badgeCount = 0,
+                    onClick = { onSelectTab(MainActivity.TAB_LIBRARY) },
+                    tag = "nav_library",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavItem(
+    label: String,
+    selected: Boolean,
+    selectedIcon: ImageVector,
+    unselectedIcon: ImageVector,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        label = "navPillBg"
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "navPillFg"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(50.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 10.dp)
+        ) {
+            if (badgeCount > 0 && !selected) {
                 BadgedBox(
                     badge = {
-                        if (activeCount > 0) {
-                            Badge { Text(activeCount.toString()) }
-                        }
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) { Text(badgeCount.toString()) }
                     }
                 ) {
                     Icon(
-                        imageVector = if (selectedTab == MainActivity.TAB_DOWNLOADS) Icons.Rounded.Download else Icons.Outlined.Download,
-                        contentDescription = stringResource(R.string.nav_downloads)
+                        imageVector = unselectedIcon,
+                        contentDescription = label,
+                        tint = contentTint,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-            },
-            label = { Text(stringResource(R.string.nav_downloads)) },
-            modifier = Modifier.testTag("nav_downloads")
-        )
-        NavigationBarItem(
-            selected = selectedTab == MainActivity.TAB_LIBRARY,
-            onClick = { onSelectTab(MainActivity.TAB_LIBRARY) },
-            icon = {
+            } else {
                 Icon(
-                    imageVector = if (selectedTab == MainActivity.TAB_LIBRARY) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary,
-                    contentDescription = stringResource(R.string.nav_library)
+                    imageVector = if (selected) selectedIcon else unselectedIcon,
+                    contentDescription = label,
+                    tint = contentTint,
+                    modifier = Modifier.size(20.dp)
                 )
-            },
-            label = { Text(stringResource(R.string.nav_library)) },
-            modifier = Modifier.testTag("nav_library")
-        )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = contentTint,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 
@@ -553,7 +670,7 @@ private fun VeloNavigationRail(
     onSelectTab: (Int) -> Unit
 ) {
     NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxHeight()
     ) {
         Spacer(modifier = Modifier.width(8.dp))
@@ -580,7 +697,7 @@ private fun VeloNavigationRail(
                     }
                 ) {
                     Icon(
-                        imageVector = if (selectedTab == MainActivity.TAB_DOWNLOADS) Icons.Rounded.Download else Icons.Outlined.Download,
+                        imageVector = if (selectedTab == MainActivity.TAB_DOWNLOADS) Icons.Rounded.ArrowDownward else Icons.Outlined.ArrowDownward,
                         contentDescription = stringResource(R.string.nav_downloads)
                     )
                 }
@@ -592,7 +709,7 @@ private fun VeloNavigationRail(
             onClick = { onSelectTab(MainActivity.TAB_LIBRARY) },
             icon = {
                 Icon(
-                    imageVector = if (selectedTab == MainActivity.TAB_LIBRARY) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary,
+                    imageVector = if (selectedTab == MainActivity.TAB_LIBRARY) Icons.Rounded.PlayCircle else Icons.Outlined.PlayCircle,
                     contentDescription = stringResource(R.string.nav_library)
                 )
             },

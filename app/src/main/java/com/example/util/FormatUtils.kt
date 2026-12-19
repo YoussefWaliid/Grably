@@ -57,11 +57,12 @@ object FormatUtils {
 
     fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
         val cleaned = raw
-            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cs}]"), " ")
+            .replace(Regex("[^\\p{L}\\p{N}\\s._\\-()\\[\\]]"), " ")
             .replace(Regex("\\s+"), " ")
-            .trim()
+            .trim(' ', '.', '-', '_')
         val fallback = if (cleaned.isEmpty()) "velo_media_${System.currentTimeMillis()}" else cleaned
-        return if (fallback.length > maxLen) fallback.take(maxLen).trim() else fallback
+        return if (fallback.length > maxLen) fallback.take(maxLen).trim(' ', '.', '-', '_') else fallback
     }
 
     fun isNetworkConnected(context: Context): Boolean {
@@ -69,8 +70,7 @@ object FormatUtils {
             ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     fun isWifiConnected(context: Context): Boolean {

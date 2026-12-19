@@ -43,6 +43,9 @@ class VeloApp : Application() {
     private val _isEngineReady = MutableStateFlow(false)
     val isEngineReady: StateFlow<Boolean> = _isEngineReady.asStateFlow()
 
+    private val _isFfmpegReady = MutableStateFlow(false)
+    val isFfmpegReady: StateFlow<Boolean> = _isFfmpegReady.asStateFlow()
+
     override fun onCreate() {
         super.onCreate()
         database = VeloDatabase.getInstance(this)
@@ -61,17 +64,31 @@ class VeloApp : Application() {
     }
 
     suspend fun ensureEngineInitialized(): Boolean {
-        if (_isEngineReady.value) return true
+        if (_isEngineReady.value && _isFfmpegReady.value) return true
         return engineMutex.withLock {
-            if (_isEngineReady.value) return@withLock true
-            val ok = runCatching {
-                YoutubeDL.getInstance().init(this)
-                runCatching { FFmpeg.getInstance().init(this) }
-                true
-            }.getOrDefault(false)
-            _isEngineReady.value = ok
-            ok
+            var ytdlOk = _isEngineReady.value
+            if (!ytdlOk) {
+                ytdlOk = runCatching {
+                    YoutubeDL.getInstance().init(this)
+                    true
+                }.getOrDefault(false)
+                _isEngineReady.value = ytdlOk
+            }
+            if (ytdlOk && !_isFfmpegReady.value) {
+                val ffmpegOk = runCatching {
+                    FFmpeg.getInstance().init(this)
+                    true
+                }.getOrDefault(false)
+                _isFfmpegReady.value = ffmpegOk
+            }
+            ytdlOk
         }
+    }
+
+    suspend fun ensureFfmpegReady(): Boolean {
+        if (_isFfmpegReady.value) return true
+        ensureEngineInitialized()
+        return _isFfmpegReady.value
     }
 
     private fun createNotificationChannels() {

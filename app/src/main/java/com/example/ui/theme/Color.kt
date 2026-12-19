@@ -2,43 +2,44 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Electric Mint-Teal brand tones
-val VeloMint = Color(0xFF2EE6A6)
-val VeloMintDark = Color(0xFF006B4D)
-val VeloMintContainerDark = Color(0xFF0B3A2C)
-val VeloMintContainerLight = Color(0xFFC5F9E4)
-val VeloOnMintDark = Color(0xFF002116)
+// Brand Accent: Editorial Vermilion-Coral
+val VeloCoral = Color(0xFFFF5C35)
+val VeloCoralDeep = Color(0xFFE04520)
+val VeloCoralContainerDark = Color(0xFF2D1611)
+val VeloCoralContainerLight = Color(0xFFFFE6DF)
+val VeloOnCoral = Color(0xFFFFFFFF)
+val VeloOnCoralContainerLight = Color(0xFF4A1408)
 
-// Secondary Soft Cyan accents
-val VeloCyan = Color(0xFF38BDF8)
-val VeloCyanDark = Color(0xFF0284C7)
-val VeloCyanContainerDark = Color(0xFF0B2F44)
-val VeloCyanContainerLight = Color(0xFFD6F0FF)
+// Secondary Success / Neutral Accents
+val VeloEmerald = Color(0xFF22C55E)
+val VeloEmeraldDark = Color(0xFF15803D)
+val VeloAmber = Color(0xFFF59E0B)
 
-// Obsidian Dark surfaces
-val ObsidianBg = Color(0xFF0B0F14)
-val ObsidianSurface = Color(0xFF10161D)
-val ObsidianSurfaceLow = Color(0xFF131B24)
-val ObsidianSurfaceContainer = Color(0xFF17212C)
-val ObsidianSurfaceHigh = Color(0xFF1E2B38)
-val ObsidianOutline = Color(0xFF2B3A4A)
-val ObsidianOutlineVariant = Color(0xFF1E2936)
-val ObsidianOnSurface = Color(0xFFEAF2F6)
-val ObsidianOnSurfaceVariant = Color(0xFF91A4B4)
+// Velvet Carbon Dark surfaces (OLED minimal, borderless tonal layers)
+val CarbonBg = Color(0xFF09090B)
+val CarbonSurface = Color(0xFF0F0F12)
+val CarbonSurfaceLow = Color(0xFF131317)
+val CarbonSurfaceContainer = Color(0xFF19191F)
+val CarbonSurfaceHigh = Color(0xFF22222A)
+val CarbonSurfaceHighest = Color(0xFF2C2C35)
+val CarbonOutline = Color(0xFF34343F)
+val CarbonOutlineVariant = Color(0xFF23232B)
+val CarbonOnSurface = Color(0xFFFAFAFA)
+val CarbonOnSurfaceVariant = Color(0xFFA1A1AA)
 
-// Crisp Light surfaces
-val MistBg = Color(0xFFF5F8FA)
-val MistSurface = Color(0xFFFFFFFF)
-val MistSurfaceLow = Color(0xFFEEF3F7)
-val MistSurfaceContainer = Color(0xFFE7EEF4)
-val MistSurfaceHigh = Color(0xFFDCE5EE)
-val MistOutline = Color(0xFFBCCAD6)
-val MistOutlineVariant = Color(0xFFD5E0E9)
-val MistOnSurface = Color(0xFF0F1A24)
-val MistOnSurfaceVariant = Color(0xFF4F6272)
+// Crisp Studio Paper Light surfaces
+val PaperBg = Color(0xFFF7F6F2)
+val PaperSurface = Color(0xFFFFFFFF)
+val PaperSurfaceLow = Color(0xFFF0EEE8)
+val PaperSurfaceContainer = Color(0xFFFFFFFF)
+val PaperSurfaceHigh = Color(0xFFECEAE3)
+val PaperSurfaceHighest = Color(0xFFE2DFD7)
+val PaperOutline = Color(0xFFD0CCC2)
+val PaperOutlineVariant = Color(0xFFE7E4DC)
+val PaperOnSurface = Color(0xFF121215)
+val PaperOnSurfaceVariant = Color(0xFF5A5A63)
 
 // Semantic feedback colors
-val VeloError = Color(0xFFFF6B6B)
-val VeloErrorContainerDark = Color(0xFF44181A)
-val VeloErrorContainerLight = Color(0xFFFFE4E4)
-val VeloWarning = Color(0xFFFBBF24)
+val VeloError = Color(0xFFEF4444)
+val VeloErrorContainerDark = Color(0xFF3B1517)
+val VeloErrorContainerLight = Color(0xFFFEE2E2)

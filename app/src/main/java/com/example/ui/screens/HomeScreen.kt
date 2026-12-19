@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,30 +34,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,6 +68,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,37 +100,24 @@ fun HomeScreen(
     val loadingState = parseState as? ParseUiState.Loading
     val isLoading = loadingState != null
     val errorResId = (parseState as? ParseUiState.Error)?.messageResId
+    val glowColor = MaterialTheme.colorScheme.primary
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(250.dp)
-                .alpha(0.35f)
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_home_backdrop_1797624705544),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MaterialTheme.colorScheme.background
-                            )
-                        )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowColor.copy(alpha = 0.09f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.08f),
+                        radius = size.width * 0.9f
                     )
-            )
-        }
-
+                )
+            }
+    ) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
@@ -137,16 +126,16 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
-                        .padding(top = 8.dp)
+                        .padding(top = 12.dp, bottom = 2.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.home_headline),
+                        text = stringResource(R.string.home_headline_minimal),
                         style = MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = stringResource(R.string.home_subtitle),
+                        text = stringResource(R.string.home_subtitle_minimal),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -161,9 +150,8 @@ fun HomeScreen(
                 ) {
                     if (clipboardUrl != null) {
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(20.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 600.dp)
@@ -175,16 +163,16 @@ fun HomeScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Link,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -197,7 +185,7 @@ fun HomeScreen(
                                     Text(
                                         text = clipboardUrl,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -208,6 +196,7 @@ fun HomeScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.clipboard_detected_action),
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -218,7 +207,8 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.clipboard_dismiss),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -227,31 +217,31 @@ fun HomeScreen(
                 }
             }
 
+            // Minimal borderless composer card
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 2.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    tonalElevation = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        OutlinedTextField(
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        TextField(
                             value = urlInput,
                             onValueChange = onUrlChange,
                             placeholder = {
                                 Text(
                                     text = stringResource(R.string.url_input_hint),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 )
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Link,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = if (urlInput.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
                             trailingIcon = {
@@ -262,7 +252,8 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.action_clear)
+                                            contentDescription = stringResource(R.string.action_clear),
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 } else {
@@ -277,24 +268,29 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.ContentPaste,
-                                            contentDescription = stringResource(R.string.action_paste)
+                                            contentDescription = stringResource(R.string.action_paste),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
                             },
                             isError = errorResId != null,
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Uri,
                                 imeAction = ImeAction.Go
                             ),
                             keyboardActions = KeyboardActions(onGo = { onFetch() }),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            colors = TextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                errorIndicatorColor = Color.Transparent,
+                                cursorColor = MaterialTheme.colorScheme.primary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -307,16 +303,22 @@ fun HomeScreen(
                                 text = stringResource(errorResId),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(horizontal = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         Button(
                             onClick = onFetch,
                             enabled = !isLoading && urlInput.isNotBlank(),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(54.dp)
@@ -324,22 +326,25 @@ fun HomeScreen(
                         ) {
                             if (isLoading) {
                                 CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
+                                    strokeWidth = 2.2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text(stringResource(R.string.action_fetching))
+                                Text(
+                                    text = stringResource(R.string.action_fetching),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Rounded.Download,
+                                    imageVector = Icons.Rounded.ArrowDownward,
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.action_fetch),
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
@@ -347,7 +352,6 @@ fun HomeScreen(
                 }
             }
 
-            // Instant shimmer preview card while yt-dlp finishes loading formats
             if (loadingState != null) {
                 item {
                     InstantPreviewShimmerCard(
@@ -362,26 +366,30 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 600.dp),
+                            .widthIn(max = 600.dp)
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = stringResource(R.string.home_recent_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         TextButton(
                             onClick = onViewAllDownloads,
                             modifier = Modifier.testTag("home_view_all_downloads")
                         ) {
-                            Text(stringResource(R.string.home_view_all))
+                            Text(
+                                text = stringResource(R.string.home_view_all),
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
 
-                items(recentDownloads.take(3), key = { it.id }) { item ->
-                    RecentDownloadCompactCard(
+                items(recentDownloads.take(4), key = { it.id }) { item ->
+                    RecentDownloadMinimalCard(
                         entity = item,
                         onClick = {
                             if (item.downloadStatus == DownloadStatus.COMPLETED) {
@@ -396,23 +404,23 @@ fun HomeScreen(
             } else if (loadingState == null) {
                 item {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
-                            .padding(top = 4.dp)
+                            .padding(top = 8.dp, start = 4.dp, end = 4.dp)
                     ) {
-                        FeatureHintCard(
+                        MinimalFeatureRow(
                             icon = Icons.Rounded.Share,
                             title = stringResource(R.string.home_tip_share_title),
                             description = stringResource(R.string.home_tip_share_desc)
                         )
-                        FeatureHintCard(
+                        MinimalFeatureRow(
                             icon = Icons.Rounded.GraphicEq,
                             title = stringResource(R.string.home_tip_audio_title),
                             description = stringResource(R.string.home_tip_audio_desc)
                         )
-                        FeatureHintCard(
+                        MinimalFeatureRow(
                             icon = Icons.Rounded.PlayCircle,
                             title = stringResource(R.string.home_tip_offline_title),
                             description = stringResource(R.string.home_tip_offline_desc)
@@ -421,7 +429,7 @@ fun HomeScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(14.dp)) }
         }
     }
 }
@@ -434,7 +442,7 @@ private fun InstantPreviewShimmerCard(
     val transition = rememberInfiniteTransition(label = "shimmer")
     val alpha by transition.animateFloat(
         initialValue = 0.35f,
-        targetValue = 0.8f,
+        targetValue = 0.78f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 750),
             repeatMode = RepeatMode.Reverse
@@ -445,8 +453,7 @@ private fun InstantPreviewShimmerCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+        shape = RoundedCornerShape(22.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag("loading_preview_card")
@@ -455,9 +462,9 @@ private fun InstantPreviewShimmerCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .width(116.dp)
+                        .width(108.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(shimmerColor)
                 ) {
                     if (!loading.previewThumbnail.isNullOrBlank()) {
@@ -484,15 +491,15 @@ private fun InstantPreviewShimmerCard(
                             modifier = Modifier
                                 .fillMaxWidth(0.9f)
                                 .height(14.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(shimmerColor)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.6f)
+                                .fillMaxWidth(0.55f)
                                 .height(14.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(shimmerColor)
                         )
                     }
@@ -507,7 +514,7 @@ private fun InstantPreviewShimmerCard(
                     } else {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.45f)
+                                .fillMaxWidth(0.4f)
                                 .height(11.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(shimmerColor)
@@ -524,8 +531,8 @@ private fun InstantPreviewShimmerCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(shimmerColor)
                     )
                 }
@@ -541,62 +548,54 @@ private fun InstantPreviewShimmerCard(
 }
 
 @Composable
-private fun FeatureHintCard(
+private fun MinimalFeatureRow(
     icon: ImageVector,
     title: String,
     description: String
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(14.dp)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
 @Composable
-private fun RecentDownloadCompactCard(
+private fun RecentDownloadMinimalCard(
     entity: DownloadEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -607,8 +606,8 @@ private fun RecentDownloadCompactCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(width = 76.dp, height = 52.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(width = 78.dp, height = 52.dp)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 if (!entity.thumbnailUrl.isNullOrBlank()) {
@@ -638,10 +637,11 @@ private fun RecentDownloadCompactCard(
                 Text(
                     text = entity.title,
                     style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 val meta = if (entity.downloadStatus == DownloadStatus.COMPLETED && entity.fileSizeBytes > 0L) {
                     "${entity.formatLabel} · ${FormatUtils.formatBytes(entity.fileSizeBytes)}"
                 } else {
@@ -654,18 +654,29 @@ private fun RecentDownloadCompactCard(
                     maxLines = 1
                 )
             }
-            Icon(
-                imageVector = if (entity.downloadStatus == DownloadStatus.COMPLETED) {
-                    Icons.Rounded.PlayCircle
-                } else {
-                    Icons.Rounded.AutoAwesome
-                },
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .padding(horizontal = 6.dp)
-                    .size(24.dp)
-            )
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            ) {
+                Icon(
+                    imageVector = if (entity.downloadStatus == DownloadStatus.COMPLETED) {
+                        Icons.Rounded.PlayArrow
+                    } else {
+                        Icons.Rounded.ArrowDownward
+                    },
+                    contentDescription = null,
+                    tint = if (entity.downloadStatus == DownloadStatus.COMPLETED) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

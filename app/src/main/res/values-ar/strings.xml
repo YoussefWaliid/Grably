@@ -165,6 +165,11 @@
     <string name="error_no_internet">لا يوجد اتصال بالإنترنت. تحقق من الشبكة.</string>
     <string name="error_extract_failed">تعذر جلب تفاصيل الوسائط لهذا الرابط.</string>
     <string name="error_download_failed">فشل التنزيل. اضغط إعادة للمحاولة مجدداً.</string>
+    <string name="error_ffmpeg_unavailable">تعذر تحويل الصوت على الجهاز. اضغط إعادة لاستخدام الصيغة المباشرة.</string>
+    <string name="error_http_forbidden">تم رفض الطلب من المصدر (403). اضغط إعادة لتجربة مسار بديل.</string>
+    <string name="error_format_unavailable">الجودة المختارة غير متاحة. اضغط إعادة لجلب أفضل جودة.</string>
+    <string name="error_network_timeout">انتهت مهلة الاتصال. تحقق من الشبكة وأعد المحاولة.</string>
+    <string name="error_save_failed">تعذر حفظ الملف على ذاكرة الجهاز.</string>
     <string name="error_insufficient_storage">لا توجد مساحة تخزين كافية.</string>
     <string name="error_engine_unavailable">محرك التنزيل لا يزال قيد التهيئة. حاول بعد قليل.</string>
     <string name="error_wifi_only">أنت متصل ببيانات الهاتف. عطّل خيار Wi-Fi فقط من الإعدادات.</string>
@@ -173,4 +178,8 @@
     <string name="error_notification_channel_downloads_desc">يعرض تقدم التنزيل وأزرار التحكم</string>
     <string name="notification_channel_playback">تشغيل الوسائط</string>
     <string name="notification_channel_playback_desc">عناصر التحكم في تشغيل الصوت والفيديو بالخلفية</string>
+    <string name="status_converting">جارٍ التجهيز…</string>
+    <string name="action_clear_short">مسح</string>
+    <string name="home_headline_minimal">نزّل أي مقطع،\nوشغّله بدون نت.</string>
+    <string name="home_subtitle_minimal">الصق رابط فيديو أو صوت لحفظه بأعلى جودة.</string>
 </resources>

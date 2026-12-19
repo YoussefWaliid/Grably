@@ -57,6 +57,15 @@ interface DownloadDao {
         updatedAt: Long = System.currentTimeMillis()
     )
 
+    @Query("UPDATE downloads SET status = 'QUEUED', speedText = '', etaText = '', errorCode = NULL, updatedAt = :updatedAt WHERE status IN ('DOWNLOADING', 'PROCESSING')")
+    suspend fun recoverStaleDownloads(updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE downloads SET status = 'QUEUED', progressPercent = 0, speedText = '', etaText = '', errorCode = NULL, retryCount = 0, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun resetForRetry(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED', 'DOWNLOADING', 'PROCESSING')")
+    suspend fun countPending(): Int
+
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: Long)
 

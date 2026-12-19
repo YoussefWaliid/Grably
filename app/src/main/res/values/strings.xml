@@ -165,6 +165,11 @@
     <string name="error_no_internet">No internet connection. Please check your network.</string>
     <string name="error_extract_failed">Could not load media details for this link.</string>
     <string name="error_download_failed">Download failed. Tap Retry to try again.</string>
+    <string name="error_ffmpeg_unavailable">Audio conversion failed on this device. Retrying with direct format.</string>
+    <string name="error_http_forbidden">Source blocked this request (403). Tap Retry to try an alternate stream.</string>
+    <string name="error_format_unavailable">Selected quality is unavailable. Tap Retry to use the best stream.</string>
+    <string name="error_network_timeout">Connection timed out. Check your network and retry.</string>
+    <string name="error_save_failed">Could not save file to device storage.</string>
     <string name="error_insufficient_storage">Not enough free storage space.</string>
     <string name="error_engine_unavailable">Download engine is still starting up. Please try again shortly.</string>
     <string name="error_wifi_only">Connected to mobile data. Disable Wi-Fi only in Settings to proceed.</string>
@@ -173,4 +178,8 @@
     <string name="error_notification_channel_downloads_desc">Shows active download progress and controls</string>
     <string name="notification_channel_playback">Media Playback</string>
     <string name="notification_channel_playback_desc">Controls for background audio and video playback</string>
+    <string name="status_converting">Preparing file…</string>
+    <string name="action_clear_short">Clear</string>
+    <string name="home_headline_minimal">Download anything,\nplay offline.</string>
+    <string name="home_subtitle_minimal">Paste a video or audio link to save in full quality.</string>
 </resources>

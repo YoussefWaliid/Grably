@@ -89,23 +89,8 @@ class MediaExtractor {
         activeProcessId.set(procId)
 
         return@withContext try {
-            val request = YoutubeDLRequest(url).apply {
-                addOption("--dump-single-json")
-                addOption("--no-playlist")
-                addOption("--skip-download")
-                addOption("--no-check-certificates")
-                addOption("--no-warnings")
-                addOption("--quiet")
-                addOption("--no-write-comments")
-                addOption("--no-write-subs")
-                addOption("--no-write-auto-subs")
-                addOption("--no-write-thumbnail")
-                addOption("--no-write-info-json")
-                addOption("--socket-timeout", "15")
-            }
-
-            val response = YoutubeDL.getInstance().execute(request, procId)
-            val rawOut = response.out?.trim().orEmpty()
+            val rawOut = runExtractAttempt(url, procId, useFallbackClient = false)
+                .ifBlank { runExtractAttempt(url, procId, useFallbackClient = true) }
             if (rawOut.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("extract_empty"))
             }
@@ -121,6 +106,30 @@ class MediaExtractor {
         } finally {
             activeProcessId.compareAndSet(procId, null)
         }
+    }
+
+    private fun runExtractAttempt(url: String, procId: String, useFallbackClient: Boolean): String {
+        return runCatching {
+            val request = YoutubeDLRequest(url).apply {
+                addOption("--dump-single-json")
+                addOption("--no-playlist")
+                addOption("--skip-download")
+                addOption("--no-check-certificates")
+                addOption("--no-warnings")
+                addOption("--quiet")
+                addOption("--no-write-comments")
+                addOption("--no-write-subs")
+                addOption("--no-write-auto-subs")
+                addOption("--no-write-thumbnail")
+                addOption("--no-write-info-json")
+                addOption("--socket-timeout", "15")
+                if (useFallbackClient) {
+                    addOption("--force-ipv4")
+                    addOption("--extractor-args", "youtube:player_client=android,web")
+                }
+            }
+            YoutubeDL.getInstance().execute(request, procId).out?.trim().orEmpty()
+        }.getOrDefault("")
     }
 
     private fun normalizeUrl(raw: String): String {

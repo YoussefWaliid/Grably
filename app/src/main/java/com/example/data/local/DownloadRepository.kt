@@ -31,6 +31,12 @@ class DownloadRepository(private val dao: DownloadDao) {
         fileSizeBytes: Long
     ) = dao.markCompleted(id, savedUri, savedFolder, fileSizeBytes)
 
+    suspend fun recoverStaleDownloads() = dao.recoverStaleDownloads()
+
+    suspend fun resetForRetry(id: Long) = dao.resetForRetry(id)
+
+    suspend fun countPending(): Int = dao.countPending()
+
     suspend fun deleteById(id: Long) = dao.deleteById(id)
 
     suspend fun clearCompleted() = dao.clearCompleted()

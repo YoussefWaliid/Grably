@@ -37,30 +37,30 @@ fun buildVeloTypography(isRtl: Boolean): Typography {
         displayLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 36.sp,
-            lineHeight = 42.sp,
-            letterSpacing = (-0.5).sp
+            fontSize = 34.sp,
+            lineHeight = 40.sp,
+            letterSpacing = (-0.8).sp
         ),
         headlineLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            letterSpacing = (-0.4).sp
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            letterSpacing = (-0.6).sp
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 24.sp,
-            lineHeight = 30.sp,
-            letterSpacing = (-0.25).sp
+            fontSize = 23.sp,
+            lineHeight = 29.sp,
+            letterSpacing = (-0.35).sp
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
             lineHeight = 26.sp,
-            letterSpacing = (-0.15).sp
+            letterSpacing = (-0.25).sp
         ),
         titleMedium = TextStyle(
             fontFamily = bodyFamily,

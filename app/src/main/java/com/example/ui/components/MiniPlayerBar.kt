@@ -61,13 +61,12 @@ fun MiniPlayerBar(
                 0f
             }
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
                     .clickable(onClick = onOpen)
                     .testTag("mini_player_bar")
             ) {
@@ -84,8 +83,8 @@ fun MiniPlayerBar(
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                         } else {
                             Image(
@@ -99,8 +98,8 @@ fun MiniPlayerBar(
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -137,7 +136,8 @@ fun MiniPlayerBar(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_close),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }

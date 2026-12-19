@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
@@ -122,18 +123,18 @@ class DownloadService : Service() {
                 }
             } finally {
                 isProcessingQueue.set(false)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
             }
         }
     }
 
     private suspend fun executeWithRetry(task: DownloadEntity) {
-        val maxRetries = 2
-        var attempt = task.retryCount
+        val maxAttempts = 3 // attempt 0 = requested, 1 = alt client + resilient format, 2 = direct fallback
+        var attempt = task.retryCount.coerceIn(0, maxAttempts - 1)
         var lastErrorCode = "error_download_failed"
 
-        while (attempt <= maxRetries) {
+        while (attempt < maxAttempts) {
             if (pausedOrCancelledIds.contains(task.id)) return
 
             if (!FormatUtils.hasSufficientStorage(this)) {
@@ -147,9 +148,9 @@ class DownloadService : Service() {
 
             if (!FormatUtils.isNetworkConnected(this)) {
                 lastErrorCode = "error_no_internet"
-                if (attempt < maxRetries) {
+                if (attempt < maxAttempts - 1) {
                     attempt++
-                    delay(2000L * attempt)
+                    delay(1800L * attempt)
                     continue
                 }
                 app.downloadRepository.updateStatus(
@@ -170,98 +171,153 @@ class DownloadService : Service() {
                 return
             }
 
-            val outcome = runSingleDownload(task)
-            if (outcome == Outcome.COMPLETED || outcome == Outcome.INTERRUPTED) return
+            val ffmpegReady = app.ensureFfmpegReady()
+            val result = runSingleDownload(task, attempt = attempt, ffmpegReady = ffmpegReady)
 
-            attempt++
-            if (attempt <= maxRetries && !pausedOrCancelledIds.contains(task.id)) {
-                app.downloadRepository.updateProgress(
-                    id = task.id,
-                    status = DownloadStatus.DOWNLOADING.name,
-                    progress = task.progressPercent,
-                    speed = getString(R.string.status_retrying),
-                    eta = ""
-                )
-                delay(1800L * attempt)
-            } else {
-                app.downloadRepository.updateStatus(
-                    task.id,
-                    DownloadStatus.FAILED.name,
-                    lastErrorCode
-                )
-                return
+            when (result) {
+                Outcome.Completed, Outcome.Interrupted -> return
+                is Outcome.Failed -> {
+                    lastErrorCode = result.errorCode
+                    attempt++
+                    if (attempt < maxAttempts && !pausedOrCancelledIds.contains(task.id)) {
+                        // Wipe potentially corrupt .part/.ytdl temp files before trying fallback strategy
+                        cleanupTempDir(task.id)
+                        app.downloadRepository.updateProgress(
+                            id = task.id,
+                            status = DownloadStatus.DOWNLOADING.name,
+                            progress = 0,
+                            speed = getString(R.string.status_retrying),
+                            eta = ""
+                        )
+                        delay(1200L * attempt)
+                    } else {
+                        app.downloadRepository.updateStatus(
+                            task.id,
+                            DownloadStatus.FAILED.name,
+                            lastErrorCode
+                        )
+                        return
+                    }
+                }
             }
         }
     }
 
-    private enum class Outcome { COMPLETED, INTERRUPTED, FAILED }
+    private sealed class Outcome {
+        data object Completed : Outcome()
+        data object Interrupted : Outcome()
+        data class Failed(val errorCode: String) : Outcome()
+    }
 
-    private suspend fun runSingleDownload(task: DownloadEntity): Outcome {
+    private suspend fun runSingleDownload(
+        task: DownloadEntity,
+        attempt: Int,
+        ffmpegReady: Boolean
+    ): Outcome {
         val taskDir = File(cacheDir, "downloads/task_${task.id}").apply { mkdirs() }
-        val safeName = FormatUtils.sanitizeFileName(task.title, 60)
-        val outputTemplate = File(taskDir, "$safeName.%(ext)s").absolutePath
-        val processId = "velo_dl_${task.id}"
+        // Pure ASCII temp filename avoids Unicode/emoji/quote issues inside yt-dlp & ffmpeg on Android.
+        val outputTemplate = File(taskDir, "velo_${task.id}.%(ext)s").absolutePath
+        val processId = "velo_dl_${task.id}_a$attempt"
         activeProcessIds[task.id] = processId
 
+        val startProgress = if (attempt == 0) task.progressPercent.coerceIn(0, 99) else 0
         app.downloadRepository.updateProgress(
             id = task.id,
             status = DownloadStatus.DOWNLOADING.name,
-            progress = task.progressPercent.coerceIn(0, 99),
+            progress = startProgress,
             speed = "",
             eta = ""
         )
-        notificationManager.notify(
-            NOTIFICATION_ID,
-            buildProgressNotification(task, task.progressPercent, "", "")
-        )
+        runCatching {
+            notificationManager.notify(
+                NOTIFICATION_ID,
+                buildProgressNotification(task, startProgress, "", "")
+            )
+        }
 
         var lastEmitTime = 0L
-        return try {
-            val request = YoutubeDLRequest(task.url).apply {
-                addOption("--no-playlist")
-                addOption("--no-warnings")
-                addOption("--continue")
-                addOption("--newline")
-                addOption("-o", outputTemplate)
-                if (task.mediaKind == MediaKind.AUDIO) {
-                    addOption("-x")
-                    addOption("--audio-format", task.container.lowercase())
-                    val kbps = task.audioBitrateKbps ?: 192
-                    addOption("--audio-quality", "${kbps}K")
-                    addOption("-f", "bestaudio/best")
-                } else {
-                    addOption("-f", task.formatSelector)
-                    addOption("--merge-output-format", "mp4")
-                }
-            }
+        var lastKnownPercent = startProgress
+        var enteredProcessing = false
+        val capturedError = StringBuilder()
 
-            YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
+        return try {
+            val request = buildDownloadRequest(
+                task = task,
+                outputTemplate = outputTemplate,
+                attempt = attempt,
+                ffmpegReady = ffmpegReady
+            )
+
+            val response = YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
                 if (pausedOrCancelledIds.contains(task.id)) return@execute
+                val safeLine = line.orEmpty()
+                if (safeLine.contains("ERROR:", ignoreCase = true) ||
+                    safeLine.contains("ffmpeg", ignoreCase = true) ||
+                    safeLine.contains("403", ignoreCase = true)
+                ) {
+                    if (capturedError.length < 400) {
+                        capturedError.append(safeLine).append('\n')
+                    }
+                }
+
+                // Detect FFmpeg merging/conversion phase so UI doesn't look stuck at 0% or 99%
+                if (!enteredProcessing && isPostProcessingLine(safeLine)) {
+                    enteredProcessing = true
+                    serviceScope.launch {
+                        app.downloadRepository.updateProgress(
+                            id = task.id,
+                            status = DownloadStatus.PROCESSING.name,
+                            progress = maxOf(lastKnownPercent, 95),
+                            speed = getString(R.string.status_processing),
+                            eta = ""
+                        )
+                    }
+                    runCatching {
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildProgressNotification(task, maxOf(lastKnownPercent, 95), getString(R.string.status_processing), "")
+                        )
+                    }
+                    return@execute
+                }
+
                 val now = System.currentTimeMillis()
-                if (now - lastEmitTime < 450L && progress < 100f) return@execute
+                if (now - lastEmitTime < 400L && progress < 100f) return@execute
                 lastEmitTime = now
 
-                val pct = progress.toInt().coerceIn(0, 99)
-                val speed = parseSpeed(line)
+                val parsedFromLine = parsePercentFromLine(safeLine)
+                val rawPct = when {
+                    progress >= 0f -> progress.toInt()
+                    parsedFromLine != null -> parsedFromLine
+                    else -> lastKnownPercent
+                }.coerceIn(0, 99)
+                lastKnownPercent = maxOf(lastKnownPercent, rawPct)
+
+                val speed = parseSpeed(safeLine)
                 val eta = if (etaInSeconds > 0L) FormatUtils.formatDurationSeconds(etaInSeconds) else ""
                 serviceScope.launch {
                     app.downloadRepository.updateProgress(
                         id = task.id,
                         status = DownloadStatus.DOWNLOADING.name,
-                        progress = pct,
+                        progress = lastKnownPercent,
                         speed = speed,
                         eta = eta
                     )
                 }
-                notificationManager.notify(
-                    NOTIFICATION_ID,
-                    buildProgressNotification(task, pct, speed, eta)
-                )
+                runCatching {
+                    notificationManager.notify(
+                        NOTIFICATION_ID,
+                        buildProgressNotification(task, lastKnownPercent, speed, eta)
+                    )
+                }
             }
 
             if (pausedOrCancelledIds.contains(task.id)) {
-                return Outcome.INTERRUPTED
+                return Outcome.Interrupted
             }
+
+            // Capture any stderr diagnostic if output file isn't found
+            val errDiag = (response.err.orEmpty() + "\n" + capturedError.toString()).trim()
 
             app.downloadRepository.updateProgress(
                 id = task.id,
@@ -271,17 +327,19 @@ class DownloadService : Service() {
                 eta = ""
             )
 
-            val outputFile = taskDir.listFiles()
-                ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
-                ?.maxByOrNull { it.length() }
-                ?: return Outcome.FAILED
+            val outputFile = findDownloadedFile(taskDir, task.mediaKind, task.container)
+                ?: return Outcome.Failed(classifyError(errDiag, defaultCode = "error_download_failed"))
+
+            val finalExt = outputFile.extension.lowercase(Locale.ROOT).ifBlank {
+                if (task.mediaKind == MediaKind.AUDIO) "m4a" else "mp4"
+            }
 
             val saved = app.mediaStoreRepository.saveToMediaStore(
                 sourceFile = outputFile,
                 title = task.title,
                 kind = task.mediaKind,
-                extension = outputFile.extension.ifBlank { task.container }
-            ) ?: return Outcome.FAILED
+                extension = finalExt
+            ) ?: return Outcome.Failed("error_save_failed")
 
             app.downloadRepository.markCompleted(
                 id = task.id,
@@ -291,15 +349,142 @@ class DownloadService : Service() {
             )
             cleanupTempDir(task.id)
             showCompletionNotification(task.title)
-            Outcome.COMPLETED
-        } catch (_: Throwable) {
+            Outcome.Completed
+        } catch (t: Throwable) {
             if (pausedOrCancelledIds.contains(task.id)) {
-                Outcome.INTERRUPTED
+                Outcome.Interrupted
             } else {
-                Outcome.FAILED
+                val combined = (t.message.orEmpty() + "\n" + capturedError.toString()).trim()
+                Outcome.Failed(classifyError(combined, defaultCode = "error_download_failed"))
             }
         } finally {
             activeProcessIds.remove(task.id)
+        }
+    }
+
+    private fun buildDownloadRequest(
+        task: DownloadEntity,
+        outputTemplate: String,
+        attempt: Int,
+        ffmpegReady: Boolean
+    ): YoutubeDLRequest {
+        val targetContainer = task.container.lowercase(Locale.ROOT).ifBlank {
+            if (task.mediaKind == MediaKind.AUDIO) "mp3" else "mp4"
+        }
+
+        return YoutubeDLRequest(task.url).apply {
+            addOption("--no-playlist")
+            addOption("--no-warnings")
+            addOption("--no-check-certificates")
+            addOption("--no-mtime")
+            addOption("--newline")
+            addOption("--continue")
+            addOption("--socket-timeout", "20")
+            addOption("--retries", "5")
+            addOption("--fragment-retries", "5")
+            addOption("--file-access-retries", "3")
+            addOption("-o", outputTemplate)
+
+            if (attempt >= 1) {
+                addOption("--force-ipv4")
+                addOption("--extractor-args", "youtube:player_client=android,web")
+            }
+
+            if (task.mediaKind == MediaKind.AUDIO) {
+                when {
+                    // Attempt 0 with FFmpeg ready: extract & transcode to requested format/bitrate
+                    attempt == 0 && ffmpegReady -> {
+                        addOption("-x")
+                        addOption("--audio-format", targetContainer)
+                        val kbps = task.audioBitrateKbps ?: 192
+                        addOption("--audio-quality", "${kbps}K")
+                        addOption("-f", "bestaudio/best")
+                    }
+                    // Attempt 1 with FFmpeg ready: simpler audio extraction (m4a if mp3 failed, default quality)
+                    attempt == 1 && ffmpegReady -> {
+                        addOption("-x")
+                        addOption("--audio-format", if (targetContainer == "mp3") "m4a" else targetContainer)
+                        addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                    }
+                    // Fallback without FFmpeg transcoding: grab direct best playable audio stream
+                    else -> {
+                        addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                    }
+                }
+            } else {
+                when (attempt) {
+                    0 -> {
+                        if (ffmpegReady) {
+                            addOption("-f", task.formatSelector)
+                            addOption("--merge-output-format", "mp4")
+                        } else {
+                            addOption("-f", "best[ext=mp4]/best")
+                        }
+                    }
+                    1 -> {
+                        val heightMatch = HEIGHT_PATTERN.matcher(task.formatLabel)
+                        val h = if (heightMatch.find()) heightMatch.group(1)?.toIntOrNull() else null
+                        val selector = if (h != null && h > 0) {
+                            "best[height<=$h][ext=mp4]/best[height<=$h]/best[ext=mp4]/best"
+                        } else {
+                            "best[ext=mp4]/best"
+                        }
+                        addOption("-f", selector)
+                    }
+                    else -> {
+                        addOption("-f", "best[ext=mp4]/best")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun findDownloadedFile(taskDir: File, kind: MediaKind, preferredExt: String): File? {
+        val ignoredExtensions = setOf("part", "ytdl", "tmp", "temp", "webp", "jpg", "jpeg", "png", "json")
+        val candidates = taskDir.listFiles()
+            ?.filter { file ->
+                file.isFile &&
+                    file.length() > 0L &&
+                    file.extension.lowercase(Locale.ROOT) !in ignoredExtensions &&
+                    !file.name.endsWith(".part", ignoreCase = true) &&
+                    !file.name.endsWith(".ytdl", ignoreCase = true)
+            }
+            .orEmpty()
+
+        if (candidates.isEmpty()) return null
+        val pref = preferredExt.lowercase(Locale.ROOT)
+        candidates.firstOrNull { it.extension.lowercase(Locale.ROOT) == pref }?.let { return it }
+        if (kind == MediaKind.AUDIO) {
+            candidates.firstOrNull { it.extension.lowercase(Locale.ROOT) in setOf("mp3", "m4a", "opus", "ogg", "aac", "webm") }
+                ?.let { return it }
+        }
+        return candidates.maxByOrNull { it.length() }
+    }
+
+    private fun isPostProcessingLine(line: String): Boolean {
+        return line.contains("[ExtractAudio]", ignoreCase = true) ||
+            line.contains("[Merger]", ignoreCase = true) ||
+            line.contains("[Fixup", ignoreCase = true) ||
+            line.contains("[ffmpeg]", ignoreCase = true) ||
+            line.contains("Merging formats", ignoreCase = true) ||
+            line.contains("Destination:", ignoreCase = true) && line.contains(".mp3", ignoreCase = true)
+    }
+
+    private fun classifyError(raw: String, defaultCode: String): String {
+        val lower = raw.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("ffmpeg") || lower.contains("ffprobe") || lower.contains("postprocessing") ||
+                lower.contains("audio conversion failed") -> "error_ffmpeg_unavailable"
+            lower.contains("403") || lower.contains("forbidden") || lower.contains("sign in to confirm") ->
+                "error_http_forbidden"
+            lower.contains("requested format is not available") || lower.contains("no video formats found") ->
+                "error_format_unavailable"
+            lower.contains("timed out") || lower.contains("timeout") || lower.contains("unable to download") ||
+                lower.contains("connection reset") || lower.contains("temporary failure") ->
+                "error_network_timeout"
+            lower.contains("no space left") || lower.contains("enospc") ->
+                "error_insufficient_storage"
+            else -> defaultCode
         }
     }
 
@@ -315,15 +500,26 @@ class DownloadService : Service() {
         return if (matcher.find()) matcher.group(1).orEmpty() else ""
     }
 
-    private fun promoteToForeground(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
+    private fun parsePercentFromLine(line: String): Int? {
+        val matcher = PERCENT_PATTERN.matcher(line)
+        return if (matcher.find()) {
+            matcher.group(1)?.toFloatOrNull()?.toInt()?.coerceIn(0, 99)
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            null
+        }
+    }
+
+    private fun promoteToForeground(notification: Notification) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         }
     }
 
@@ -388,7 +584,7 @@ class DownloadService : Service() {
         }
 
         return NotificationCompat.Builder(this, VeloApp.CHANNEL_DOWNLOADS)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_stat_velo)
             .setContentTitle(task.title)
             .setContentText(subText)
             .setProgress(100, progress, progress <= 0)
@@ -411,7 +607,7 @@ class DownloadService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(this, VeloApp.CHANNEL_DOWNLOADS)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_stat_velo)
             .setContentTitle(title)
             .setContentText(getString(R.string.status_completed))
             .setContentIntent(openIntent)
@@ -431,15 +627,18 @@ class DownloadService : Service() {
         const val EXTRA_DOWNLOAD_ID = "extra_download_id"
         private const val NOTIFICATION_ID = 4201
         private val SPEED_PATTERN = Pattern.compile("at\\s+([0-9.]+\\s*[KMGTP]?i?B/s)")
+        private val PERCENT_PATTERN = Pattern.compile("\\[download\\]\\s+([0-9.]+)%")
+        private val HEIGHT_PATTERN = Pattern.compile("(\\d{3,4})p")
 
         fun startQueue(context: Context) {
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_START_QUEUE
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
+                runCatching { context.startForegroundService(intent) }
+                    .onFailure { runCatching { context.startService(intent) } }
             } else {
-                context.startService(intent)
+                runCatching { context.startService(intent) }
             }
         }
 
@@ -448,7 +647,7 @@ class DownloadService : Service() {
                 action = ACTION_PAUSE
                 putExtra(EXTRA_DOWNLOAD_ID, id)
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
 
         fun resume(context: Context, id: Long) {
@@ -457,9 +656,10 @@ class DownloadService : Service() {
                 putExtra(EXTRA_DOWNLOAD_ID, id)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
+                runCatching { context.startForegroundService(intent) }
+                    .onFailure { runCatching { context.startService(intent) } }
             } else {
-                context.startService(intent)
+                runCatching { context.startService(intent) }
             }
         }
 
@@ -468,7 +668,7 @@ class DownloadService : Service() {
                 action = ACTION_CANCEL
                 putExtra(EXTRA_DOWNLOAD_ID, id)
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

@@ -151,6 +151,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         playerHolder.connect()
         viewModelScope.launch {
+            app.downloadRepository.recoverStaleDownloads()
+            if (app.downloadRepository.countPending() > 0) {
+                DownloadService.startQueue(app)
+            }
+        }
+        viewModelScope.launch {
             allDownloads.collect { list ->
                 val completed = list.filter { it.downloadStatus == DownloadStatus.COMPLETED }
                 _libraryRawItems.value = app.mediaStoreRepository.loadLibraryItems(completed)
@@ -338,7 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            app.downloadRepository.updateStatus(id, DownloadStatus.QUEUED.name, null)
+            app.downloadRepository.resetForRetry(id)
             DownloadService.startQueue(app)
         }
     }

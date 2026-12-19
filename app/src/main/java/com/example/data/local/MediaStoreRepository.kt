@@ -37,8 +37,7 @@ class MediaStoreRepository(private val context: Context) {
         val cleanExt = extension.lowercase().trimStart('.').ifBlank {
             if (kind == MediaKind.AUDIO) "mp3" else "mp4"
         }
-        val safeTitle = FormatUtils.sanitizeFileName(title)
-        val displayName = "$safeTitle.$cleanExt"
+        val safeTitle = FormatUtils.sanitizeFileName(title, 65)
         val mimeType = resolveMimeType(cleanExt, kind)
         val fileSize = sourceFile.length()
 
@@ -57,44 +56,70 @@ class MediaStoreRepository(private val context: Context) {
                 folderDisplay = "Downloads/Velo"
             }
 
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-                if (kind == MediaKind.AUDIO) {
-                    put(MediaStore.Audio.Media.TITLE, safeTitle)
-                    put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            val resolver = context.contentResolver
+            var uri: Uri? = null
+            for (suffix in 0..5) {
+                val candidateName = if (suffix == 0) {
+                    "$safeTitle.$cleanExt"
+                } else {
+                    "${safeTitle}_$suffix.$cleanExt"
                 }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, candidateName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    if (kind == MediaKind.AUDIO) {
+                        put(MediaStore.Audio.Media.TITLE, safeTitle)
+                        put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    }
+                }
+                uri = runCatching { resolver.insert(collection, values) }.getOrNull()
+                if (uri != null) break
             }
 
-            val resolver = context.contentResolver
-            val uri = resolver.insert(collection, values) ?: return@withContext null
+            // Fallback: if Audio collection insert fails (e.g., OEM restriction on non-mp3 container), save to Downloads/Velo
+            val finalFolder = if (uri == null && kind == MediaKind.AUDIO) {
+                val dlCollection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val fallbackValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "${safeTitle}_${System.currentTimeMillis() % 10000}.$cleanExt")
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Velo")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                uri = runCatching { resolver.insert(dlCollection, fallbackValues) }.getOrNull()
+                "Downloads/Velo"
+            } else {
+                folderDisplay
+            }
+
+            val targetUri = uri ?: return@withContext null
             try {
-                resolver.openOutputStream(uri)?.use { out ->
+                resolver.openOutputStream(targetUri)?.use { out ->
                     FileInputStream(sourceFile).use { input ->
                         input.copyTo(out, bufferSize = 64 * 1024)
                     }
                 } ?: run {
-                    resolver.delete(uri, null, null)
+                    resolver.delete(targetUri, null, null)
                     return@withContext null
                 }
 
                 val finalizeValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
-                resolver.update(uri, finalizeValues, null, null)
+                resolver.update(targetUri, finalizeValues, null, null)
 
                 return@withContext SavedResult(
-                    contentUri = uri.toString(),
-                    folderDisplay = folderDisplay,
+                    contentUri = targetUri.toString(),
+                    folderDisplay = finalFolder,
                     sizeBytes = fileSize
                 )
             } catch (_: Throwable) {
-                runCatching { resolver.delete(uri, null, null) }
+                runCatching { resolver.delete(targetUri, null, null) }
                 return@withContext null
             }
         } else {
+            val displayName = "$safeTitle.$cleanExt"
             val baseDir = if (kind == MediaKind.AUDIO) {
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
             } else {
