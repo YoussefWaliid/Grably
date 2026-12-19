@@ -91,6 +91,37 @@ object FormatUtils {
         }
     }
 
+    private val YT_ID_PATTERNS = listOf(
+        Pattern.compile("(?:youtu\\.be/|youtube\\.com/(?:embed/|shorts/|live/|v/))([A-Za-z0-9_-]{11})"),
+        Pattern.compile("[?&]v=([A-Za-z0-9_-]{11})")
+    )
+
+    fun extractYouTubeVideoId(url: String): String? {
+        if (!isYouTubeUrl(url)) return null
+        for (pattern in YT_ID_PATTERNS) {
+            val matcher = pattern.matcher(url)
+            if (matcher.find()) {
+                return matcher.group(1)
+            }
+        }
+        return null
+    }
+
+    fun mediaCacheKey(url: String): String {
+        val trimmed = url.trim().trimEnd('/')
+        val ytId = extractYouTubeVideoId(trimmed)
+        return if (ytId != null) "yt:$ytId" else trimmed
+    }
+
+    fun formatByteProgress(downloadedBytes: Long, totalBytes: Long): String {
+        val done = formatBytes(downloadedBytes.coerceAtLeast(0L))
+        return if (totalBytes > 0L) {
+            "$done / ${formatBytes(totalBytes)}"
+        } else {
+            done
+        }
+    }
+
     fun isYouTubeUrl(url: String): Boolean {
         val lower = url.lowercase(Locale.ROOT)
         return lower.contains("youtube.com/") ||

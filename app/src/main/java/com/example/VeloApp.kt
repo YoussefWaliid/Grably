@@ -13,6 +13,7 @@ import com.example.updater.AutoUpdater
 import com.example.util.FormatUtils
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,14 +23,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class EngineUpdateResult { UPDATED, UP_TO_DATE, FAILED }
 
 class VeloApp : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val ytdlMutex = Mutex()
-    private val ffmpegMutex = Mutex()
+    private val ytdlInitStarted = AtomicBoolean(false)
+    private val ffmpegInitStarted = AtomicBoolean(false)
+    private val ytdlInitDeferred = CompletableDeferred<Boolean>()
+    private val ffmpegInitDeferred = CompletableDeferred<Boolean>()
     private val engineUpdateMutex = Mutex()
 
     lateinit var database: VeloDatabase
@@ -68,13 +72,13 @@ class VeloApp : Application() {
 
         createNotificationChannels()
 
+        // Eagerly initialize YoutubeDL and FFmpeg exactly once in background on app start
+        startEngineInitOnce()
+
         appScope.launch {
             autoUpdater.cleanupOldApks()
-            val ytdlOk = ensureYtDlpReady()
+            val ytdlOk = ytdlInitDeferred.await()
             if (ytdlOk) {
-                // Warm up FFmpeg in parallel without blocking quick link parsing
-                appScope.launch { ensureFfmpegReady() }
-                // Wait briefly so immediate user link fetches don't compete with engine update
                 kotlinx.coroutines.delay(5_000L)
                 if (FormatUtils.isNetworkConnected(this@VeloApp)) {
                     updateYtDlpEngine(force = false, preferNightly = false)
@@ -83,40 +87,45 @@ class VeloApp : Application() {
         }
     }
 
-    suspend fun ensureYtDlpReady(): Boolean {
-        if (_isEngineReady.value) return true
-        return ytdlMutex.withLock {
-            if (_isEngineReady.value) return@withLock true
-            val ok = runCatching {
-                YoutubeDL.getInstance().init(this)
-                true
-            }.getOrDefault(false)
-            _isEngineReady.value = ok
-            if (ok) refreshEngineVersion()
-            ok
+    private fun startEngineInitOnce() {
+        val ctx = applicationContext
+        if (ytdlInitStarted.compareAndSet(false, true)) {
+            appScope.launch {
+                val ok = runCatching {
+                    YoutubeDL.getInstance().init(ctx)
+                    true
+                }.getOrDefault(false)
+                _isEngineReady.value = ok
+                if (ok) refreshEngineVersion()
+                ytdlInitDeferred.complete(ok)
+            }
         }
+        if (ffmpegInitStarted.compareAndSet(false, true)) {
+            appScope.launch {
+                val ok = runCatching {
+                    FFmpeg.getInstance().init(ctx)
+                    true
+                }.getOrDefault(false)
+                _isFfmpegReady.value = ok
+                ffmpegInitDeferred.complete(ok)
+            }
+        }
+    }
+
+    suspend fun ensureYtDlpReady(): Boolean {
+        startEngineInitOnce()
+        return ytdlInitDeferred.await()
     }
 
     suspend fun ensureEngineInitialized(): Boolean {
         val ytdlOk = ensureYtDlpReady()
-        if (ytdlOk && !_isFfmpegReady.value) {
-            ensureFfmpegReady()
-        }
+        ensureFfmpegReady()
         return ytdlOk
     }
 
     suspend fun ensureFfmpegReady(): Boolean {
-        if (_isFfmpegReady.value) return true
-        if (!ensureYtDlpReady()) return false
-        return ffmpegMutex.withLock {
-            if (_isFfmpegReady.value) return@withLock true
-            val ffmpegOk = runCatching {
-                FFmpeg.getInstance().init(this)
-                true
-            }.getOrDefault(false)
-            _isFfmpegReady.value = ffmpegOk
-            ffmpegOk
-        }
+        startEngineInitOnce()
+        return ffmpegInitDeferred.await()
     }
 
     suspend fun updateYtDlpEngine(

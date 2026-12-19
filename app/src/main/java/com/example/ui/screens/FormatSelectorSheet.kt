@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -229,13 +234,15 @@ fun FormatSelectorSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (selectedTab == MediaKind.VIDEO) {
+            if (info.isLoadingDetails) {
+                FormatListShimmer(count = 4)
+            } else if (selectedTab == MediaKind.VIDEO) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     info.videoFormats.forEach { option ->
                         FormatOptionCard(
                             option = option,
                             selected = option.id == selectedVideoId,
-                            isLoadingSize = info.isLoadingDetails && option.estimatedBytes == null,
+                            isLoadingSize = false,
                             onClick = { selectedVideoId = option.id }
                         )
                     }
@@ -288,7 +295,7 @@ fun FormatSelectorSheet(
                             FormatOptionCard(
                                 option = option,
                                 selected = option.audioBitrateKbps == selectedAudioBitrate,
-                                isLoadingSize = info.isLoadingDetails && option.estimatedBytes == null,
+                                isLoadingSize = false,
                                 onClick = { selectedAudioBitrate = option.audioBitrateKbps ?: 192 }
                             )
                         }
@@ -305,10 +312,13 @@ fun FormatSelectorSheet(
 
             Button(
                 onClick = { onStartDownload(activeOption) },
+                enabled = !info.isLoadingDetails,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,8 +332,64 @@ fun FormatSelectorSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.sheet_start_download, ctaLabel),
+                    text = if (info.isLoadingDetails) {
+                        stringResource(R.string.loading_formats_hint)
+                    } else {
+                        stringResource(R.string.sheet_start_download, ctaLabel)
+                    },
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormatListShimmer(count: Int) {
+    val transition = rememberInfiniteTransition(label = "formatShimmer")
+    val alpha by transition.animateFloat(
+        initialValue = 0.32f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "formatShimmerAlpha"
+    )
+    val shimmerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(count) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .width(68.dp)
+                            .height(15.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(shimmerColor)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(96.dp)
+                            .height(11.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(shimmerColor)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(shimmerColor)
                 )
             }
         }

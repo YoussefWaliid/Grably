@@ -151,7 +151,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var startupUpdateChecked = false
 
     init {
-        playerHolder.connect()
         viewModelScope.launch {
             app.downloadRepository.recoverStaleDownloads()
             if (app.downloadRepository.countPending() > 0) {

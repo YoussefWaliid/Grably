@@ -9,13 +9,21 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.R
 import com.example.VeloApp
+import com.example.data.engine.FfmpegRunner
+import com.example.data.engine.NativeStreamDownloader
+import com.example.data.engine.StreamDownloadResult
+import com.example.data.engine.StreamProgress
 import com.example.data.local.DownloadEntity
 import com.example.data.model.DownloadStatus
 import com.example.data.model.MediaKind
+import com.example.data.model.ResolvedFormatStreams
 import com.example.util.FormatUtils
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -87,12 +95,20 @@ class DownloadService : Service() {
         activeProcessIds.values.forEach { procId ->
             runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
         }
+        activeProcessIds.keys.forEach { id ->
+            val key = "dl_$id"
+            NativeStreamDownloader.cancel(key)
+            FfmpegRunner.cancel(key)
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
 
     private fun pauseDownload(id: Long) {
         pausedOrCancelledIds.add(id)
+        val key = "dl_$id"
+        NativeStreamDownloader.cancel(key)
+        FfmpegRunner.cancel(key)
         activeProcessIds[id]?.let { procId ->
             runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
         }
@@ -103,6 +119,9 @@ class DownloadService : Service() {
 
     private fun cancelDownload(id: Long) {
         pausedOrCancelledIds.add(id)
+        val key = "dl_$id"
+        NativeStreamDownloader.cancel(key)
+        FfmpegRunner.cancel(key)
         activeProcessIds[id]?.let { procId ->
             runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
         }
@@ -136,6 +155,37 @@ class DownloadService : Service() {
         val maxAttempts = 4
         var attempt = task.retryCount.coerceIn(0, maxAttempts - 1)
         var lastErrorCode = "error_download_failed"
+
+        if (!FormatUtils.hasSufficientStorage(this)) {
+            app.downloadRepository.updateStatus(
+                task.id,
+                DownloadStatus.FAILED.name,
+                "error_insufficient_storage"
+            )
+            return
+        }
+
+        // Fast path: reuse already-extracted direct stream URLs via native OkHttp (zero re-extraction!)
+        if (attempt == 0 && FormatUtils.isNetworkConnected(this) && !pausedOrCancelledIds.contains(task.id)) {
+            val formatId = resolveFormatId(task)
+            val cachedStreams = app.mediaExtractor.getCachedStreams(task.url, formatId)
+            if (cachedStreams != null) {
+                if (BuildConfig.DEBUG) {
+                    Log.d("VeloPerf", "Fast-path hit for $formatId (progressive=${cachedStreams.isProgressive})")
+                }
+                when (val directOutcome = runDirectDownload(task, cachedStreams)) {
+                    Outcome.Completed, Outcome.Interrupted -> return
+                    is Outcome.Failed -> {
+                        if (BuildConfig.DEBUG) {
+                            Log.d("VeloPerf", "Direct stream failed (${directOutcome.errorCode}); falling back to yt-dlp")
+                        }
+                        // Evict expired direct URLs and fall through seamlessly to yt-dlp fallback
+                        app.mediaExtractor.evictCache(task.url)
+                        cleanupTempDir(task.id)
+                    }
+                }
+            }
+        }
 
         while (attempt < maxAttempts) {
             if (pausedOrCancelledIds.contains(task.id)) return
@@ -244,6 +294,236 @@ class DownloadService : Service() {
         data object Completed : Outcome()
         data object Interrupted : Outcome()
         data class Failed(val errorCode: String) : Outcome()
+    }
+
+    private fun resolveFormatId(task: DownloadEntity): String {
+        return if (task.mediaKind == MediaKind.AUDIO) {
+            val container = task.container.lowercase(Locale.ROOT).ifBlank { "mp3" }
+            val kbps = task.audioBitrateKbps ?: 192
+            "audio_${container}_$kbps"
+        } else {
+            val matcher = HEIGHT_PATTERN.matcher(task.formatLabel)
+            val h = if (matcher.find()) matcher.group(1)?.toIntOrNull() ?: 720 else 720
+            "video_$h"
+        }
+    }
+
+    /**
+     * Zero re-extraction native OkHttp download path.
+     * - Progressive video / native M4A/WEBM audio: stream straight to disk -> MediaStore.
+     * - Adaptive video + audio: stream both concurrently via OkHttp -> FFmpeg -c copy remux.
+     * - MP3 audio: stream audio via OkHttp -> FFmpeg local MP3 conversion.
+     */
+    private suspend fun runDirectDownload(
+        task: DownloadEntity,
+        streams: ResolvedFormatStreams
+    ): Outcome {
+        val processKey = "dl_${task.id}"
+        val taskDir = File(cacheDir, "downloads/task_${task.id}").apply { mkdirs() }
+        val isCancelled = { pausedOrCancelledIds.contains(task.id) }
+        val startMs = SystemClock.elapsedRealtime()
+        val targetContainer = task.container.lowercase(Locale.ROOT).ifBlank {
+            if (task.mediaKind == MediaKind.AUDIO) "mp3" else "mp4"
+        }
+
+        // Immediately show Downloading state with real byte progress once stream opens
+        app.downloadRepository.updateProgress(
+            id = task.id,
+            status = DownloadStatus.DOWNLOADING.name,
+            progress = 1,
+            speed = getString(R.string.status_connecting),
+            eta = ""
+        )
+
+        val progressHandler: (StreamProgress) -> Unit = { p ->
+            if (!isCancelled()) {
+                val pct = if (p.totalBytes > 0L) p.percent.coerceIn(1, 99) else 0
+                val byteText = FormatUtils.formatByteProgress(p.downloadedBytes, p.totalBytes)
+                val speedStr = if (p.speedBytesPerSec > 0L) {
+                    "$byteText · ${FormatUtils.formatBytes(p.speedBytesPerSec)}/s"
+                } else {
+                    byteText
+                }
+                val etaStr = if (p.etaSeconds > 0L) FormatUtils.formatDurationSeconds(p.etaSeconds) else ""
+                serviceScope.launch {
+                    app.downloadRepository.updateProgress(
+                        id = task.id,
+                        status = DownloadStatus.DOWNLOADING.name,
+                        progress = pct,
+                        speed = speedStr,
+                        eta = etaStr
+                    )
+                }
+                runCatching {
+                    notificationManager.notify(
+                        NOTIFICATION_ID,
+                        buildProgressNotification(task, pct, speedStr, etaStr)
+                    )
+                }
+            }
+        }
+
+        return try {
+            val finalFile: File
+            val finalExt: String
+
+            if (task.mediaKind == MediaKind.VIDEO && streams.isProgressive && streams.video != null) {
+                val vExt = streams.video.ext.ifBlank { "mp4" }
+                finalFile = File(taskDir, "velo_${task.id}.$vExt")
+                finalExt = vExt
+                val res = NativeStreamDownloader.downloadToFile(
+                    processKey = processKey,
+                    stream = streams.video,
+                    destFile = finalFile,
+                    isCancelled = isCancelled,
+                    onFirstByte = { ttfb ->
+                        if (BuildConfig.DEBUG) Log.d("VeloPerf", "Progressive TTFB=${ttfb}ms")
+                    },
+                    onProgress = progressHandler
+                )
+                if (res !is StreamDownloadResult.Success) {
+                    return mapStreamResult(res)
+                }
+            } else if (task.mediaKind == MediaKind.VIDEO && streams.video != null && streams.audio != null) {
+                val vFile = File(taskDir, "velo_${task.id}_v.${streams.video.ext.ifBlank { "mp4" }}")
+                val aFile = File(taskDir, "velo_${task.id}_a.${streams.audio.ext.ifBlank { "m4a" }}")
+                val res = NativeStreamDownloader.downloadBothConcurrently(
+                    processKey = processKey,
+                    videoStream = streams.video,
+                    audioStream = streams.audio,
+                    videoFile = vFile,
+                    audioFile = aFile,
+                    isCancelled = isCancelled,
+                    onFirstByte = { ttfb ->
+                        if (BuildConfig.DEBUG) Log.d("VeloPerf", "Adaptive TTFB=${ttfb}ms")
+                    },
+                    onProgress = progressHandler
+                )
+                if (res !is StreamDownloadResult.Success) {
+                    return mapStreamResult(res)
+                }
+                if (!app.ensureFfmpegReady()) return Outcome.Failed("error_ffmpeg_unavailable")
+                app.downloadRepository.updateProgress(
+                    id = task.id,
+                    status = DownloadStatus.PROCESSING.name,
+                    progress = 96,
+                    speed = getString(R.string.status_converting),
+                    eta = ""
+                )
+                val outMp4 = File(taskDir, "velo_${task.id}_merged.mp4")
+                val ok = FfmpegRunner.remuxVideoAndAudio(this, vFile, aFile, outMp4, processKey)
+                if (isCancelled()) return Outcome.Interrupted
+                if (!ok || !outMp4.exists() || outMp4.length() <= 0L) {
+                    return Outcome.Failed("error_ffmpeg_unavailable")
+                }
+                finalFile = outMp4
+                finalExt = "mp4"
+            } else if (task.mediaKind == MediaKind.AUDIO && streams.audio != null) {
+                val aExt = streams.audio.ext.ifBlank { "m4a" }
+                val rawAudio = File(taskDir, "velo_${task.id}_raw.$aExt")
+                val res = NativeStreamDownloader.downloadToFile(
+                    processKey = processKey,
+                    stream = streams.audio,
+                    destFile = rawAudio,
+                    isCancelled = isCancelled,
+                    onFirstByte = { ttfb ->
+                        if (BuildConfig.DEBUG) Log.d("VeloPerf", "Audio TTFB=${ttfb}ms")
+                    },
+                    onProgress = progressHandler
+                )
+                if (res !is StreamDownloadResult.Success) {
+                    return mapStreamResult(res)
+                }
+                if (targetContainer == "mp3") {
+                    if (app.ensureFfmpegReady()) {
+                        app.downloadRepository.updateProgress(
+                            id = task.id,
+                            status = DownloadStatus.PROCESSING.name,
+                            progress = 96,
+                            speed = getString(R.string.status_converting),
+                            eta = ""
+                        )
+                        val outMp3 = File(taskDir, "velo_${task.id}.mp3")
+                        val ok = FfmpegRunner.convertToMp3(
+                            context = this,
+                            inputFile = rawAudio,
+                            outputFile = outMp3,
+                            bitrateKbps = task.audioBitrateKbps ?: 192,
+                            processKey = processKey
+                        )
+                        if (isCancelled()) return Outcome.Interrupted
+                        if (ok && outMp3.exists() && outMp3.length() > 0L) {
+                            finalFile = outMp3
+                            finalExt = "mp3"
+                        } else {
+                            // Keep downloaded audio cleanly instead of failing when MP3 encode fails
+                            finalFile = rawAudio
+                            finalExt = aExt
+                        }
+                    } else {
+                        finalFile = rawAudio
+                        finalExt = aExt
+                    }
+                } else if (aExt.equals("m4a", ignoreCase = true) || aExt.equals("webm", ignoreCase = true)) {
+                    finalFile = rawAudio
+                    finalExt = aExt
+                } else {
+                    if (app.ensureFfmpegReady()) {
+                        val outM4a = File(taskDir, "velo_${task.id}.m4a")
+                        val ok = FfmpegRunner.remuxOrConvertToM4a(
+                            context = this,
+                            inputFile = rawAudio,
+                            outputFile = outM4a,
+                            bitrateKbps = task.audioBitrateKbps ?: 192,
+                            processKey = processKey
+                        )
+                        if (isCancelled()) return Outcome.Interrupted
+                        if (ok && outM4a.exists() && outM4a.length() > 0L) {
+                            finalFile = outM4a
+                            finalExt = "m4a"
+                        } else {
+                            finalFile = rawAudio
+                            finalExt = aExt
+                        }
+                    } else {
+                        finalFile = rawAudio
+                        finalExt = aExt
+                    }
+                }
+            } else {
+                return Outcome.Failed("no_direct_stream")
+            }
+
+            if (isCancelled()) return Outcome.Interrupted
+            val saved = app.mediaStoreRepository.saveToMediaStore(
+                sourceFile = finalFile,
+                title = task.title,
+                kind = task.mediaKind,
+                extension = finalExt
+            ) ?: return Outcome.Failed("error_save_failed")
+
+            app.downloadRepository.markCompleted(
+                id = task.id,
+                savedUri = saved.contentUri,
+                savedFolder = saved.folderDisplay,
+                fileSizeBytes = saved.sizeBytes
+            )
+            cleanupTempDir(task.id)
+            showCompletionNotification(task.title)
+            if (BuildConfig.DEBUG) {
+                Log.d("VeloPerf", "Direct download completed in ${SystemClock.elapsedRealtime() - startMs}ms")
+            }
+            Outcome.Completed
+        } catch (t: Throwable) {
+            if (isCancelled()) Outcome.Interrupted else Outcome.Failed(t.message ?: "direct_error")
+        }
+    }
+
+    private fun mapStreamResult(res: StreamDownloadResult): Outcome = when (res) {
+        StreamDownloadResult.Cancelled -> Outcome.Interrupted
+        is StreamDownloadResult.Expired -> Outcome.Failed("http_${res.httpCode}")
+        is StreamDownloadResult.Failed -> Outcome.Failed(res.reason)
+        is StreamDownloadResult.Success -> Outcome.Completed
     }
 
     private suspend fun runSingleDownload(
@@ -428,8 +708,9 @@ class DownloadService : Service() {
             addOption("--retries", "3")
             addOption("--fragment-retries", "3")
             addOption("--file-access-retries", "2")
-            addOption("--concurrent-fragments", "4")
+            addOption("--concurrent-fragments", "8")
             addOption("--http-chunk-size", "10M")
+            addOption("--no-part")
             addOption("--buffer-size", "16K")
             addOption("-o", outputTemplate)
 

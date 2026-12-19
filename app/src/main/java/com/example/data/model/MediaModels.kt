@@ -42,6 +42,22 @@ enum class AspectRatioMode {
 }
 
 @Immutable
+data class ResolvedStream(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val ext: String = "",
+    val contentLength: Long = 0L,
+    val isHls: Boolean = false
+)
+
+@Immutable
+data class ResolvedFormatStreams(
+    val video: ResolvedStream? = null,
+    val audio: ResolvedStream? = null,
+    val isProgressive: Boolean = false
+)
+
+@Immutable
 data class MediaFormatOption(
     val id: String,
     val label: String,
@@ -52,7 +68,8 @@ data class MediaFormatOption(
     val audioBitrateKbps: Int? = null,
     val estimatedBytes: Long? = null,
     val formatSelector: String,
-    val isRecommended: Boolean = false
+    val isRecommended: Boolean = false,
+    val resolvedStreams: ResolvedFormatStreams? = null
 )
 
 @Immutable
