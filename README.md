@@ -7,7 +7,9 @@
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/downloads.jpg" width="280" alt="Velo Downloads screen" />
+  <img src="docs/screenshots/home.jpg" width="260" alt="Velo Home screen" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/formats.jpg" width="260" alt="Velo Format selector sheet" />
 </p>
 
 ## Features
