@@ -193,4 +193,10 @@
     <string name="status_connecting">Connecting…</string>
     <string name="sheet_calculating_size">…</string>
     <string name="sheet_loading_details">Loading exact size…</string>
+    <string name="update_version_pill">v%1$s</string>
+    <string name="update_smart_compact">⚡ %1$s Smart Update</string>
+    <string name="update_saving_smart">Saving %1$s with smart patch</string>
+    <string name="error_extract_retry">Extractor error — tap Fetch formats to retry.</string>
+    <string name="error_details_show">Show details</string>
+    <string name="error_details_hide">Hide details</string>
 </resources>

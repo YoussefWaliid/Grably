@@ -86,20 +86,34 @@ jobs:
             VERSION_CODE=1
           fi
 
-          # Build concise changelog from commits since previous tag
+          # Build clean, human-readable changelog from commits since previous tag
           NOTES_FILE="$RUNNER_TEMP/release_notes.md"
           if [ -n "$PREV_TAG" ]; then
-            git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" \
-              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore' \
-              | head -n 8 > "$NOTES_FILE" || true
+            RAW_LOG=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"%s" || true)
           else
-            git log -n 6 --no-merges --pretty=format:"- %s" \
-              | grep -vE '\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore' > "$NOTES_FILE" || true
+            RAW_LOG=$(git log -n 6 --no-merges --pretty=format:"%s" || true)
           fi
 
-          if [ ! -s "$NOTES_FILE" ]; then
-            echo "- Performance improvements and bug fixes." > "$NOTES_FILE"
-          fi
+          printf '%s\n' "$RAW_LOG" | python3 -c '
+import re, sys
+skip = re.compile(r"(\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore)", re.I)
+prefix = re.compile(r"^(feat|fix|ci|chore|refactor|perf|docs|style|test|build)(\([^)]*\))?!?:\s*", re.I)
+items = []
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line or skip.search(line):
+        continue
+    line = prefix.sub("", line).strip()
+    if not line:
+        continue
+    line = line[0].upper() + line[1:]
+    items.append(f"- {line}")
+    if len(items) >= 8:
+        break
+if not items:
+    items = ["- Performance improvements and bug fixes."]
+print("\n".join(items))
+' > "$NOTES_FILE"
 
           {
             echo "prev_tag=$PREV_TAG"
@@ -328,10 +342,6 @@ jobs:
           NOTES_FILE="$RUNNER_TEMP/release_notes.md"
           {
             echo ""
-            echo "Package (arm64-v8a): $APK_SIZE_MB"
-            if [ "$HAS_PATCH" = "true" ]; then
-              echo "Smart update patch: $PATCH_SIZE_MB"
-            fi
             echo "<!-- versionCode: $VERSION_CODE -->"
           } >> "$NOTES_FILE"
 

@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 
 enum class MediaKind {
@@ -41,6 +42,7 @@ enum class AspectRatioMode {
     ZOOM
 }
 
+@Keep
 @Immutable
 data class ResolvedStream(
     val url: String,
@@ -50,6 +52,7 @@ data class ResolvedStream(
     val isHls: Boolean = false
 )
 
+@Keep
 @Immutable
 data class ResolvedFormatStreams(
     val video: ResolvedStream? = null,
@@ -57,6 +60,7 @@ data class ResolvedFormatStreams(
     val isProgressive: Boolean = false
 )
 
+@Keep
 @Immutable
 data class MediaFormatOption(
     val id: String,
@@ -72,6 +76,7 @@ data class MediaFormatOption(
     val resolvedStreams: ResolvedFormatStreams? = null
 )
 
+@Keep
 @Immutable
 data class MediaInfo(
     val url: String,
@@ -122,9 +127,10 @@ sealed interface ParseUiState {
         val previewThumbnail: String? = null
     ) : ParseUiState
     data class Ready(val info: MediaInfo) : ParseUiState
-    data class Error(val messageResId: Int) : ParseUiState
+    data class Error(val messageResId: Int, val detail: String? = null) : ParseUiState
 }
 
+@Keep
 @Immutable
 data class UpdateInfo(
     val versionName: String,

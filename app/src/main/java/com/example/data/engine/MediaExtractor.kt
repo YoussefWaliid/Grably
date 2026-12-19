@@ -3,6 +3,7 @@ package com.example.data.engine
 import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
+import androidx.annotation.Keep
 import com.example.BuildConfig
 import com.example.data.model.MediaFormatOption
 import com.example.data.model.MediaInfo
@@ -24,18 +25,21 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToLong
 
+@Keep
 data class QuickMediaPreview(
     val title: String?,
     val channel: String?,
     val thumbnailUrl: String?
 )
 
+@Keep
 private data class CachedMediaEntry(
     val info: MediaInfo,
     val streamsByFormatId: Map<String, ResolvedFormatStreams>,
     val cachedAtMs: Long
 )
 
+@Keep
 private data class ParsedFormat(
     val height: Int,
     val ext: String,
@@ -164,7 +168,7 @@ class MediaExtractor {
 
         return@withContext try {
             val isYouTube = FormatUtils.isYouTubeUrl(url)
-            val maxAttempts = 2
+            val maxAttempts = if (isYouTube) 3 else 2
             var rawOut = ""
             var lastErr = ""
 
@@ -173,11 +177,21 @@ class MediaExtractor {
                     return@withContext Result.failure(IllegalStateException("cancelled"))
                 }
                 val (out, err) = runExtractAttempt(url, "${procId}_$attempt", attempt, isYouTube)
-                if (out.isNotBlank() && out.contains("{")) {
-                    rawOut = out
-                    break
+                val slicedJson = extractJsonObject(out)
+                if (slicedJson != null) {
+                    if (rawOut.isBlank()) rawOut = slicedJson
+                    if (!isYouTube || hasUsableFormats(slicedJson)) {
+                        rawOut = slicedJson
+                        break
+                    }
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG, "Extract attempt $attempt returned JSON without playable formats; retrying")
+                    }
                 }
                 lastErr = err
+                if (BuildConfig.DEBUG && slicedJson == null) {
+                    Log.d(TAG, "Extract attempt $attempt empty/failed (err=${err.take(240)})")
+                }
                 if (isPermanentExtractError(err)) {
                     break
                 }
@@ -188,8 +202,7 @@ class MediaExtractor {
                 return@withContext Result.failure(IllegalStateException(errKey))
             }
 
-            val jsonLine = rawOut.lineSequence().firstOrNull { it.trim().startsWith("{") } ?: rawOut
-            val json = JSONObject(jsonLine)
+            val json = JSONObject(rawOut)
             val (info, streamsMap) = parseJsonToMediaInfo(url, json)
             infoCache.put(
                 cacheKey,
@@ -208,10 +221,42 @@ class MediaExtractor {
             }
             Result.success(info)
         } catch (t: Throwable) {
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Format extraction exception: ${t.message}")
+            }
             Result.failure(t)
         } finally {
             activeProcessId.compareAndSet(procId, null)
         }
+    }
+
+    private fun extractJsonObject(raw: String): String? {
+        if (raw.isBlank()) return null
+        raw.lineSequence().firstOrNull { it.trim().startsWith("{") && it.trim().endsWith("}") }?.let {
+            return it.trim()
+        }
+        val firstBrace = raw.indexOf('{')
+        val lastBrace = raw.lastIndexOf('}')
+        return if (firstBrace >= 0 && lastBrace > firstBrace) {
+            raw.substring(firstBrace, lastBrace + 1)
+        } else {
+            null
+        }
+    }
+
+    private fun hasUsableFormats(rawJson: String): Boolean {
+        return runCatching {
+            val json = JSONObject(rawJson)
+            val arr = json.optJSONArray("formats") ?: return@runCatching false
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                if (!f.optString("url").startsWith("http")) continue
+                val v = f.optString("vcodec", "none")
+                val a = f.optString("acodec", "none")
+                if (v != "none" || a != "none") return@runCatching true
+            }
+            false
+        }.getOrDefault(false)
     }
 
     private fun isPermanentExtractError(err: String): Boolean {
@@ -238,7 +283,6 @@ class MediaExtractor {
                 addOption("--no-playlist")
                 addOption("--no-check-certificates")
                 addOption("--no-warnings")
-                addOption("--quiet")
                 addOption("--skip-download")
                 addOption("--no-progress")
                 addOption("--no-write-comments")
@@ -246,25 +290,22 @@ class MediaExtractor {
                 addOption("--no-write-auto-subs")
                 addOption("--no-write-thumbnail")
                 addOption("--no-write-info-json")
-                addOption("--socket-timeout", "10")
+                addOption("--socket-timeout", "12")
                 addOption("--extractor-retries", "1")
                 addOption("--retries", "1")
                 if (isYouTube) {
-                    val args = when (attempt) {
-                        0 -> "youtube:player_client=android,ios;skip=translated_subs"
-                        else -> "youtube:player_client=ios,mweb,android_vr;skip=translated_subs"
+                    when (attempt) {
+                        // Try fast mobile android client first; fall back to clean default yt-dlp args
+                        0 -> addOption("--extractor-args", "youtube:player_client=android")
+                        1 -> Unit // Clean default yt-dlp arguments (no custom player_client)
+                        else -> addOption("--extractor-args", "youtube:player_client=ios,mweb,android_vr")
                     }
-                    addOption("--extractor-args", args)
                 }
             }
-            val resp = YoutubeDL.getInstance().execute(request, procId, true) { _, _, line ->
-                val safe = line.orEmpty()
-                if (safe.contains("ERROR:", ignoreCase = true) && capturedErr.length < 400) {
-                    capturedErr.append(safe).append('\n')
-                }
-            }
-            if (capturedErr.isEmpty() && !resp.err.isNullOrBlank()) {
-                capturedErr.append(resp.err)
+            // Keep stderr separated from stdout so JSON parsing is never corrupted by notices/errors
+            val resp = YoutubeDL.getInstance().execute(request, procId, false) { _, _, _ -> }
+            if (!resp.err.isNullOrBlank()) {
+                capturedErr.append(resp.err.trim())
             }
             resp.out?.trim().orEmpty()
         }.onFailure { t ->

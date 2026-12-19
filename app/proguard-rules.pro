@@ -1,23 +1,45 @@
-# Keep BuildConfig fields used by the updater and version checks
+# Keep BuildConfig fields used by the updater, version checks, and debug timing logs
 -keep class com.example.BuildConfig { *; }
 
-# Keep youtubedl-android and native wrapper bindings
+# Keep @Keep-annotated classes and members
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep <fields>;
+    @androidx.annotation.Keep <methods>;
+}
+
+# Keep youtubedl-android, youtubedl-common, FFmpeg, and native wrapper bindings
 -keep class com.yausername.youtubedl.** { *; }
 -keep class com.yausername.youtubedl_android.** { *; }
+-keep class com.yausername.youtubedl_common.** { *; }
 -keep class com.yausername.ffmpeg.** { *; }
 -keep class io.github.junkfood02.youtubedl_android.** { *; }
--keep class org.apache.commons.compress.archivers.zip.** { *; }
+-keep class org.apache.commons.compress.** { *; }
+-keep class org.apache.commons.io.** { *; }
 -dontwarn com.yausername.**
 -dontwarn org.apache.commons.compress.**
+-dontwarn org.apache.commons.io.**
 
-# Keep Moshi generated adapters and models
+# Keep Jackson used internally by youtubedl-android ObjectMapper
+-keep class com.fasterxml.jackson.** { *; }
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-dontwarn com.fasterxml.jackson.**
+
+# Keep Moshi generated adapters, Gson/kotlinx.serialization defensive keeps
 -keepclassmembers class * {
     @com.squareup.moshi.FromJson <methods>;
     @com.squareup.moshi.ToJson <methods>;
 }
 -keep @com.squareup.moshi.JsonClass class * { *; }
+-dontwarn com.google.gson.**
+-dontwarn kotlinx.serialization.**
+
+# Keep app DTOs, media models, extraction models, and updater models
 -keep class com.example.updater.** { *; }
--keep class com.example.data.model.UpdateInfo { *; }
+-keep class com.example.data.model.** { *; }
+-keep class com.example.data.engine.QuickMediaPreview { *; }
+-keep class com.example.data.engine.CachedMediaEntry { *; }
+-keep class com.example.data.engine.ParsedFormat { *; }
 
 # Keep AndroidX Media3 playback components
 -keep class androidx.media3.** { *; }

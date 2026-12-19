@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
+import androidx.annotation.Keep
 import com.example.BuildConfig
 import com.example.data.model.UpdateInfo
 import com.squareup.moshi.Json
@@ -16,8 +17,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+@Keep
 @JsonClass(generateAdapter = true)
 data class ReleaseAssetDto(
     @Json(name = "name") val name: String = "",
@@ -26,6 +29,7 @@ data class ReleaseAssetDto(
     @Json(name = "content_type") val contentType: String = ""
 )
 
+@Keep
 @JsonClass(generateAdapter = true)
 data class ReleaseResponseDto(
     @Json(name = "tag_name") val tagName: String = "",
@@ -34,6 +38,7 @@ data class ReleaseResponseDto(
     @Json(name = "assets") val assets: List<ReleaseAssetDto> = emptyList()
 )
 
+@Keep
 @JsonClass(generateAdapter = true)
 data class UpdateMetaDto(
     @Json(name = "fromVersionCode") val fromVersionCode: Int = 0,
@@ -337,19 +342,34 @@ class AutoUpdater(private val context: Context) {
     }
 
     private fun sanitizeReleaseNotes(raw: String?): String {
-        if (raw.isNullOrBlank()) return "• Performance improvements and bug fixes."
+        if (raw.isNullOrBlank()) return "Performance improvements and bug fixes."
+        val gitPrefixRegex = Regex("^(feat|fix|ci|chore|refactor|perf|docs|style|test|build)(\\([^)]*\\))?!?:\\s*", RegexOption.IGNORE_CASE)
         val cleaned = raw
             .replace(Regex("https?://\\S+"), "")
             .replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1")
             .lines()
             .map { it.trim() }
-            .filter {
-                it.isNotBlank() &&
-                    !it.startsWith("<!--") &&
-                    !it.contains("github.com", true)
+            .filter { line ->
+                val lower = line.lowercase(Locale.ROOT)
+                line.isNotBlank() &&
+                    !line.startsWith("<!--") &&
+                    !lower.contains("github.com") &&
+                    !lower.startsWith("package (") &&
+                    !lower.startsWith("package:") &&
+                    !lower.startsWith("smart update patch:") &&
+                    !lower.startsWith("delta patch:") &&
+                    !lower.startsWith("versioncode:")
             }
+            .map { line ->
+                val withoutBullet = line.removePrefix("-").removePrefix("•").removePrefix("*").trim()
+                val withoutPrefix = withoutBullet.replace(gitPrefixRegex, "").trim()
+                withoutPrefix.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString()
+                }
+            }
+            .filter { it.isNotBlank() }
             .take(8)
             .joinToString("\n")
-        return cleaned.ifBlank { "• Performance improvements and bug fixes." }
+        return cleaned.ifBlank { "Performance improvements and bug fixes." }
     }
 }

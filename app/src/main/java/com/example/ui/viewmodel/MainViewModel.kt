@@ -244,9 +244,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         _parseState.value = ParseUiState.Loading(url = validUrl)
 
-        // Fire fast lightweight oEmbed preview concurrently so the Format Selector opens in ~250ms
+        // Fire fast lightweight oEmbed preview concurrently so the Format Selector opens in ~250ms.
+        // Never allow an oEmbed failure to cancel or block yt-dlp extraction.
         previewJob = viewModelScope.launch {
-            val preview = app.mediaExtractor.fetchQuickPreview(validUrl) ?: return@launch
+            val preview = runCatching {
+                app.mediaExtractor.fetchQuickPreview(validUrl)
+            }.getOrNull() ?: return@launch
             val curr = _parseState.value
             if (curr is ParseUiState.Loading && curr.url == validUrl) {
                 _parseState.value = ParseUiState.Ready(
@@ -287,11 +290,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (sameUrl) {
                     _parseState.value = ParseUiState.Ready(info)
                 }
-            }.onFailure {
-                // Only report error if we don't already have an instant preview sheet open for this URL
+            }.onFailure { throwable ->
                 val curr = _parseState.value
                 if (curr is ParseUiState.Loading && curr.url == validUrl) {
-                    _parseState.value = ParseUiState.Error(R.string.error_extract_failed)
+                    val rawMsg = throwable.message.orEmpty()
+                    val lower = rawMsg.lowercase()
+                    val errorRes = when {
+                        lower.contains("timed out") || lower.contains("timeout") ||
+                            lower.contains("connection reset") || lower.contains("unable to resolve host") ->
+                            R.string.error_network_timeout
+                        lower.contains("sign in to confirm") || lower.contains("not a bot") ->
+                            R.string.error_bot_check
+                        lower.contains("private video") || lower.contains("unavailable") ||
+                            lower.contains("has been removed") || lower.contains("members-only") ->
+                            R.string.error_video_unavailable
+                        lower.contains("age-restricted") || lower.contains("confirm your age") ->
+                            R.string.error_age_restricted
+                        lower.contains("unsupported url") || lower.contains("not a valid url") ->
+                            R.string.error_invalid_link
+                        else -> R.string.error_extract_retry
+                    }
+                    val sanitizedRaw = rawMsg
+                        .removePrefix("extract_empty:")
+                        .removePrefix("extract_empty")
+                        .trim()
+                    val cleaned = FormatUtils.cleanErrorMessage(sanitizedRaw)
+                        .takeIf { it.length >= 4 && !it.contains("github", ignoreCase = true) }
+                    _parseState.value = ParseUiState.Error(errorRes, cleaned)
                 } else if (curr is ParseUiState.Ready && curr.info.url == validUrl && curr.info.isLoadingDetails) {
                     _parseState.value = ParseUiState.Ready(curr.info.copy(isLoadingDetails = false))
                 }

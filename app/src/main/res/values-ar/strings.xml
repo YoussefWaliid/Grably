@@ -193,4 +193,10 @@
     <string name="status_connecting">جارٍ الاتصال…</string>
     <string name="sheet_calculating_size">…</string>
     <string name="sheet_loading_details">جارٍ حساب الحجم…</string>
+    <string name="update_version_pill">v%1$s</string>
+    <string name="update_smart_compact">⚡ تحديث ذكي %1$s</string>
+    <string name="update_saving_smart">توفير %1$s عبر التحديث الذكي</string>
+    <string name="error_extract_retry">خطأ في جلب التفاصيل — اضغط جلب الجودات للمحاولة مجدداً.</string>
+    <string name="error_details_show">عرض التفاصيل</string>
+    <string name="error_details_hide">إخفاء التفاصيل</string>
 </resources>

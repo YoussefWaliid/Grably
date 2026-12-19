@@ -30,10 +30,11 @@ enum class EngineUpdateResult { UPDATED, UP_TO_DATE, FAILED }
 class VeloApp : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val ytdlInitStarted = AtomicBoolean(false)
-    private val ffmpegInitStarted = AtomicBoolean(false)
-    private val ytdlInitDeferred = CompletableDeferred<Boolean>()
-    private val ffmpegInitDeferred = CompletableDeferred<Boolean>()
+    private val initStarted = AtomicBoolean(false)
+    @Volatile
+    private var ytdlInitDeferred = CompletableDeferred<Boolean>()
+    @Volatile
+    private var ffmpegInitDeferred = CompletableDeferred<Boolean>()
     private val engineUpdateMutex = Mutex()
 
     lateinit var database: VeloDatabase
@@ -72,7 +73,7 @@ class VeloApp : Application() {
 
         createNotificationChannels()
 
-        // Eagerly initialize YoutubeDL and FFmpeg exactly once in background on app start
+        // Initialize YoutubeDL then FFmpeg sequentially on one background coroutine to avoid unzip/mkdir races
         startEngineInitOnce()
 
         appScope.launch {
@@ -88,33 +89,58 @@ class VeloApp : Application() {
     }
 
     private fun startEngineInitOnce() {
+        if (!initStarted.compareAndSet(false, true)) return
         val ctx = applicationContext
-        if (ytdlInitStarted.compareAndSet(false, true)) {
-            appScope.launch {
-                val ok = runCatching {
-                    YoutubeDL.getInstance().init(ctx)
-                    true
-                }.getOrDefault(false)
-                _isEngineReady.value = ok
-                if (ok) refreshEngineVersion()
-                ytdlInitDeferred.complete(ok)
-            }
-        }
-        if (ffmpegInitStarted.compareAndSet(false, true)) {
-            appScope.launch {
-                val ok = runCatching {
+        val localYtdl = ytdlInitDeferred
+        val localFfmpeg = ffmpegInitDeferred
+        appScope.launch {
+            val ytdlOk = runCatching {
+                YoutubeDL.getInstance().init(ctx)
+                true
+            }.getOrDefault(false)
+            _isEngineReady.value = ytdlOk
+            if (ytdlOk) refreshEngineVersion()
+            localYtdl.complete(ytdlOk)
+
+            val ffmpegOk = if (ytdlOk) {
+                runCatching {
                     FFmpeg.getInstance().init(ctx)
                     true
                 }.getOrDefault(false)
-                _isFfmpegReady.value = ok
-                ffmpegInitDeferred.complete(ok)
+            } else {
+                false
             }
+            _isFfmpegReady.value = ffmpegOk
+            localFfmpeg.complete(ffmpegOk)
         }
     }
 
     suspend fun ensureYtDlpReady(): Boolean {
         startEngineInitOnce()
-        return ytdlInitDeferred.await()
+        val first = ytdlInitDeferred.await()
+        if (first) return true
+        // Allow one safe recovery attempt if first init failed transiently
+        if (!_isEngineReady.value) {
+            val retryOk = runCatching {
+                YoutubeDL.getInstance().init(applicationContext)
+                true
+            }.getOrDefault(false)
+            _isEngineReady.value = retryOk
+            if (retryOk) {
+                refreshEngineVersion()
+                ytdlInitDeferred = CompletableDeferred(true)
+                if (!_isFfmpegReady.value) {
+                    val ffmpegOk = runCatching {
+                        FFmpeg.getInstance().init(applicationContext)
+                        true
+                    }.getOrDefault(false)
+                    _isFfmpegReady.value = ffmpegOk
+                    ffmpegInitDeferred = CompletableDeferred(ffmpegOk)
+                }
+            }
+            return retryOk
+        }
+        return false
     }
 
     suspend fun ensureEngineInitialized(): Boolean {
