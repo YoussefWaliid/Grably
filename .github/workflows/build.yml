@@ -95,25 +95,25 @@ jobs:
           fi
 
           printf '%s\n' "$RAW_LOG" | python3 -c '
-import re, sys
-skip = re.compile(r"(\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore)", re.I)
-prefix = re.compile(r"^(feat|fix|ci|chore|refactor|perf|docs|style|test|build)(\([^)]*\))?!?:\s*", re.I)
-items = []
-for raw in sys.stdin:
-    line = raw.strip()
-    if not line or skip.search(line):
-        continue
-    line = prefix.sub("", line).strip()
-    if not line:
-        continue
-    line = line[0].upper() + line[1:]
-    items.append(f"- {line}")
-    if len(items) >= 8:
-        break
-if not items:
-    items = ["- Performance improvements and bug fixes."]
-print("\n".join(items))
-' > "$NOTES_FILE"
+          import re, sys
+          skip = re.compile(r"(\[skip ci\]|Merge pull request|Merge branch|docs\(aistudio\)|fallback signing keystore)", re.I)
+          prefix = re.compile(r"^(feat|fix|ci|chore|refactor|perf|docs|style|test|build)(\([^)]*\))?!?:\s*", re.I)
+          items = []
+          for raw in sys.stdin:
+              line = raw.strip()
+              if not line or skip.search(line):
+                  continue
+              line = prefix.sub("", line).strip()
+              if not line:
+                  continue
+              line = line[0].upper() + line[1:]
+              items.append(f"- {line}")
+              if len(items) >= 8:
+                  break
+          if not items:
+              items = ["- Performance improvements and bug fixes."]
+          print("\n".join(items))
+          ' > "$NOTES_FILE"
 
           {
             echo "prev_tag=$PREV_TAG"
