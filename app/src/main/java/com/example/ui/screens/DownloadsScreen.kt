@@ -417,15 +417,20 @@ private fun DownloadItemCard(
 
             if (status == DownloadStatus.FAILED) {
                 Spacer(modifier = Modifier.height(10.dp))
-                val errText = when (entity.errorCode) {
-                    "error_no_internet" -> stringResource(R.string.error_no_internet)
-                    "error_insufficient_storage" -> stringResource(R.string.error_insufficient_storage)
-                    "error_engine_unavailable" -> stringResource(R.string.error_engine_unavailable)
-                    "error_ffmpeg_unavailable" -> stringResource(R.string.error_ffmpeg_unavailable)
-                    "error_http_forbidden" -> stringResource(R.string.error_http_forbidden)
-                    "error_format_unavailable" -> stringResource(R.string.error_format_unavailable)
-                    "error_network_timeout" -> stringResource(R.string.error_network_timeout)
-                    "error_save_failed" -> stringResource(R.string.error_save_failed)
+                val code = entity.errorCode.orEmpty()
+                val errText = when {
+                    code == "error_no_internet" -> stringResource(R.string.error_no_internet)
+                    code == "error_insufficient_storage" -> stringResource(R.string.error_insufficient_storage)
+                    code == "error_engine_unavailable" -> stringResource(R.string.error_engine_unavailable)
+                    code == "error_ffmpeg_unavailable" -> stringResource(R.string.error_ffmpeg_unavailable)
+                    code == "error_http_forbidden" -> stringResource(R.string.error_http_forbidden)
+                    code == "error_format_unavailable" -> stringResource(R.string.error_format_unavailable)
+                    code == "error_network_timeout" -> stringResource(R.string.error_network_timeout)
+                    code == "error_save_failed" -> stringResource(R.string.error_save_failed)
+                    code == "error_bot_check" -> stringResource(R.string.error_bot_check)
+                    code == "error_video_unavailable" -> stringResource(R.string.error_video_unavailable)
+                    code == "error_age_restricted" -> stringResource(R.string.error_age_restricted)
+                    code.startsWith("raw:") -> code.removePrefix("raw:").trim()
                     else -> stringResource(R.string.error_download_failed)
                 }
                 Surface(

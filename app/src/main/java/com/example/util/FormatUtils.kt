@@ -90,4 +90,26 @@ object FormatUtils {
             true
         }
     }
+
+    fun isYouTubeUrl(url: String): Boolean {
+        val lower = url.lowercase(Locale.ROOT)
+        return lower.contains("youtube.com/") ||
+            lower.contains("youtu.be/") ||
+            lower.contains("youtube-nocookie.com/")
+    }
+
+    fun cleanErrorMessage(raw: String, maxLen: Int = 140): String {
+        val line = raw.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("ERROR:", ignoreCase = true) }
+            ?: raw.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
+            ?: return ""
+        return line
+            .replace(Regex("^ERROR:\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^\\[[^\\]]+]\\s*[^:]*:\\s*"), "")
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(maxLen)
+    }
 }

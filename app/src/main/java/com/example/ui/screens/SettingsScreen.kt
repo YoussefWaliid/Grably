@@ -75,6 +75,8 @@ import com.example.data.model.UpdateState
 fun SettingsScreen(
     preferences: AppPreferences,
     isEngineReady: Boolean,
+    engineVersion: String?,
+    isUpdatingEngine: Boolean,
     updateState: UpdateState,
     onBack: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
@@ -87,6 +89,7 @@ fun SettingsScreen(
     onClipboardDetectChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
     onCheckUpdatesClick: () -> Unit,
+    onUpdateEngineClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -325,15 +328,76 @@ fun SettingsScreen(
 
             item {
                 SettingsGroup(title = stringResource(R.string.settings_section_about)) {
-                    SettingsInfoRow(
-                        icon = Icons.Rounded.Memory,
-                        title = stringResource(R.string.settings_about_engine),
-                        subtitle = stringResource(
-                            if (isEngineReady) R.string.settings_about_engine_ready
-                            else R.string.settings_about_engine_loading
-                        ),
-                        accentSubtitle = isEngineReady
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isUpdatingEngine, onClick = onUpdateEngineClick)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("settings_update_engine_row")
+                    ) {
+                        SettingIconBadge(icon = Icons.Rounded.Memory)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_about_engine),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val engineSub = when {
+                                isUpdatingEngine -> stringResource(R.string.status_updating_engine)
+                                !isEngineReady -> stringResource(R.string.settings_about_engine_loading)
+                                !engineVersion.isNullOrBlank() ->
+                                    "${stringResource(R.string.settings_about_engine_ready)} · $engineVersion"
+                                else -> stringResource(R.string.settings_about_engine_ready)
+                            }
+                            Text(
+                                text = engineSub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isEngineReady && !isUpdatingEngine) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        if (isUpdatingEngine) {
+                            Box(
+                                modifier = Modifier.size(40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onUpdateEngineClick,
+                                shape = RoundedCornerShape(100.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                modifier = Modifier.testTag("settings_update_engine_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_update_short),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                     GroupDivider()
                     SettingsInfoRow(
                         icon = Icons.Rounded.Folder,

@@ -179,7 +179,15 @@
     <string name="notification_channel_playback">تشغيل الوسائط</string>
     <string name="notification_channel_playback_desc">عناصر التحكم في تشغيل الصوت والفيديو بالخلفية</string>
     <string name="status_converting">جارٍ التجهيز…</string>
+    <string name="status_updating_engine">جارٍ تحديث المحرك…</string>
     <string name="action_clear_short">مسح</string>
+    <string name="action_update_short">تحديث</string>
+    <string name="engine_updated">تم تحديث محرك التنزيل بنجاح.</string>
+    <string name="engine_up_to_date">محرك التنزيل محدّث بالفعل.</string>
+    <string name="engine_update_failed">تعذر تحديث المحرك حالياً.</string>
+    <string name="error_bot_check">طلب يوتيوب التحقق من الشبكة. جرّب تحديث المحرك من الإعدادات أو تغيير الشبكة.</string>
+    <string name="error_video_unavailable">هذا الفيديو خاص أو محذوف أو غير متاح.</string>
+    <string name="error_age_restricted">هذا الفيديو مقيد بالعمر ويتطلب تسجيل الدخول.</string>
     <string name="home_headline_minimal">نزّل أي مقطع،\nوشغّله بدون نت.</string>
     <string name="home_subtitle_minimal">الصق رابط فيديو أو صوت لحفظه بأعلى جودة.</string>
 </resources>

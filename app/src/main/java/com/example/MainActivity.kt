@@ -238,6 +238,8 @@ private fun VeloRoot(
     val showUpdateSheet by viewModel.showUpdateSheet.collectAsStateWithLifecycle()
     val showUnknownSourcesDialog by viewModel.showUnknownSourcesDialog.collectAsStateWithLifecycle()
     val isEngineReady by viewModel.isEngineReady.collectAsStateWithLifecycle()
+    val engineVersion by viewModel.engineVersion.collectAsStateWithLifecycle()
+    val isUpdatingEngine by viewModel.isUpdatingEngine.collectAsStateWithLifecycle()
 
     var showSettings by remember { mutableStateOf(false) }
 
@@ -295,6 +297,8 @@ private fun VeloRoot(
         SettingsScreen(
             preferences = preferences,
             isEngineReady = isEngineReady,
+            engineVersion = engineVersion,
+            isUpdatingEngine = isUpdatingEngine,
             updateState = updateState,
             onBack = { showSettings = false },
             onThemeModeChange = viewModel::setThemeMode,
@@ -306,7 +310,8 @@ private fun VeloRoot(
             onWifiOnlyChange = viewModel::setWifiOnly,
             onClipboardDetectChange = viewModel::setClipboardAutoDetect,
             onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
-            onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) }
+            onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) },
+            onUpdateEngineClick = { viewModel.updateEngineManually() }
         )
         if (showUpdateSheet) {
             UpdateAvailableSheet(

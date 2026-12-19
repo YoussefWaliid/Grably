@@ -40,6 +40,8 @@ class DownloadService : Service() {
     private val pausedOrCancelledIds = ConcurrentHashMap.newKeySet<Long>()
     @Volatile
     private var currentDownloadId: Long? = null
+    @Volatile
+    private var attemptedNightlyUpdate = false
 
     private lateinit var app: VeloApp
     private lateinit var notificationManager: NotificationManager
@@ -130,7 +132,8 @@ class DownloadService : Service() {
     }
 
     private suspend fun executeWithRetry(task: DownloadEntity) {
-        val maxAttempts = 3 // attempt 0 = requested, 1 = alt client + resilient format, 2 = direct fallback
+        val isYouTube = FormatUtils.isYouTubeUrl(task.url)
+        val maxAttempts = 4
         var attempt = task.retryCount.coerceIn(0, maxAttempts - 1)
         var lastErrorCode = "error_download_failed"
 
@@ -172,24 +175,55 @@ class DownloadService : Service() {
             }
 
             val ffmpegReady = app.ensureFfmpegReady()
-            val result = runSingleDownload(task, attempt = attempt, ffmpegReady = ffmpegReady)
+            val result = runSingleDownload(
+                task = task,
+                attempt = attempt,
+                isYouTube = isYouTube,
+                ffmpegReady = ffmpegReady
+            )
 
             when (result) {
                 Outcome.Completed, Outcome.Interrupted -> return
                 is Outcome.Failed -> {
                     lastErrorCode = result.errorCode
+                    // Don't waste retries on permanent errors like private/unavailable video
+                    if (lastErrorCode == "error_video_unavailable" ||
+                        lastErrorCode == "error_insufficient_storage" ||
+                        lastErrorCode == "error_save_failed"
+                    ) {
+                        app.downloadRepository.updateStatus(
+                            task.id,
+                            DownloadStatus.FAILED.name,
+                            lastErrorCode
+                        )
+                        return
+                    }
+
                     attempt++
                     if (attempt < maxAttempts && !pausedOrCancelledIds.contains(task.id)) {
-                        // Wipe potentially corrupt .part/.ytdl temp files before trying fallback strategy
                         cleanupTempDir(task.id)
-                        app.downloadRepository.updateProgress(
-                            id = task.id,
-                            status = DownloadStatus.DOWNLOADING.name,
-                            progress = 0,
-                            speed = getString(R.string.status_retrying),
-                            eta = ""
-                        )
-                        delay(1200L * attempt)
+
+                        // If YouTube failed on first attempt, auto-update yt-dlp to latest nightly before retrying!
+                        if (isYouTube && attempt == 1 && !attemptedNightlyUpdate) {
+                            attemptedNightlyUpdate = true
+                            app.downloadRepository.updateProgress(
+                                id = task.id,
+                                status = DownloadStatus.PROCESSING.name,
+                                progress = 0,
+                                speed = getString(R.string.status_updating_engine),
+                                eta = ""
+                            )
+                            app.updateYtDlpEngine(force = true, preferNightly = true)
+                        } else {
+                            app.downloadRepository.updateProgress(
+                                id = task.id,
+                                status = DownloadStatus.DOWNLOADING.name,
+                                progress = 0,
+                                speed = getString(R.string.status_retrying),
+                                eta = ""
+                            )
+                            delay(900L * attempt)
+                        }
                     } else {
                         app.downloadRepository.updateStatus(
                             task.id,
@@ -212,6 +246,7 @@ class DownloadService : Service() {
     private suspend fun runSingleDownload(
         task: DownloadEntity,
         attempt: Int,
+        isYouTube: Boolean,
         ffmpegReady: Boolean
     ): Outcome {
         val taskDir = File(cacheDir, "downloads/task_${task.id}").apply { mkdirs() }
@@ -245,22 +280,25 @@ class DownloadService : Service() {
                 task = task,
                 outputTemplate = outputTemplate,
                 attempt = attempt,
+                isYouTube = isYouTube,
                 ffmpegReady = ffmpegReady
             )
 
-            val response = YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
+            // redirectErrorStream = true ensures yt-dlp stderr lines (ERROR:/warnings) reach our diagnostic buffer
+            val response = YoutubeDL.getInstance().execute(request, processId, true) { progress, etaInSeconds, line ->
                 if (pausedOrCancelledIds.contains(task.id)) return@execute
                 val safeLine = line.orEmpty()
                 if (safeLine.contains("ERROR:", ignoreCase = true) ||
-                    safeLine.contains("ffmpeg", ignoreCase = true) ||
-                    safeLine.contains("403", ignoreCase = true)
+                    safeLine.contains("Sign in to confirm", ignoreCase = true) ||
+                    safeLine.contains("403", ignoreCase = true) ||
+                    safeLine.contains("not available", ignoreCase = true) ||
+                    safeLine.contains("ffmpeg", ignoreCase = true)
                 ) {
-                    if (capturedError.length < 400) {
+                    if (capturedError.length < 600) {
                         capturedError.append(safeLine).append('\n')
                     }
                 }
 
-                // Detect FFmpeg merging/conversion phase so UI doesn't look stuck at 0% or 99%
                 if (!enteredProcessing && isPostProcessingLine(safeLine)) {
                     enteredProcessing = true
                     serviceScope.launch {
@@ -268,14 +306,14 @@ class DownloadService : Service() {
                             id = task.id,
                             status = DownloadStatus.PROCESSING.name,
                             progress = maxOf(lastKnownPercent, 95),
-                            speed = getString(R.string.status_processing),
+                            speed = getString(R.string.status_converting),
                             eta = ""
                         )
                     }
                     runCatching {
                         notificationManager.notify(
                             NOTIFICATION_ID,
-                            buildProgressNotification(task, maxOf(lastKnownPercent, 95), getString(R.string.status_processing), "")
+                            buildProgressNotification(task, maxOf(lastKnownPercent, 95), getString(R.string.status_converting), "")
                         )
                     }
                     return@execute
@@ -316,8 +354,7 @@ class DownloadService : Service() {
                 return Outcome.Interrupted
             }
 
-            // Capture any stderr diagnostic if output file isn't found
-            val errDiag = (response.err.orEmpty() + "\n" + capturedError.toString()).trim()
+            val errDiag = (capturedError.toString() + "\n" + response.err.orEmpty() + "\n" + response.out.orEmpty()).trim()
 
             app.downloadRepository.updateProgress(
                 id = task.id,
@@ -354,7 +391,7 @@ class DownloadService : Service() {
             if (pausedOrCancelledIds.contains(task.id)) {
                 Outcome.Interrupted
             } else {
-                val combined = (t.message.orEmpty() + "\n" + capturedError.toString()).trim()
+                val combined = (capturedError.toString() + "\n" + t.message.orEmpty()).trim()
                 Outcome.Failed(classifyError(combined, defaultCode = "error_download_failed"))
             }
         } finally {
@@ -366,6 +403,7 @@ class DownloadService : Service() {
         task: DownloadEntity,
         outputTemplate: String,
         attempt: Int,
+        isYouTube: Boolean,
         ffmpegReady: Boolean
     ): YoutubeDLRequest {
         val targetContainer = task.container.lowercase(Locale.ROOT).ifBlank {
@@ -379,20 +417,30 @@ class DownloadService : Service() {
             addOption("--no-mtime")
             addOption("--newline")
             addOption("--continue")
-            addOption("--socket-timeout", "20")
+            addOption("--socket-timeout", "25")
             addOption("--retries", "5")
             addOption("--fragment-retries", "5")
             addOption("--file-access-retries", "3")
             addOption("-o", outputTemplate)
 
+            // Flush stale player/signature cache on retries so yt-dlp doesn't loop on expired tokens
             if (attempt >= 1) {
-                addOption("--force-ipv4")
-                addOption("--extractor-args", "youtube:player_client=android,web")
+                addOption("--rm-cache-dir")
+            }
+
+            // Rotate resilient YouTube player clients across attempts (no blind --force-ipv4)
+            if (isYouTube) {
+                when (attempt) {
+                    0 -> Unit // Let updated yt-dlp use its dynamic default client chain
+                    1 -> addOption("--extractor-args", "youtube:player_client=ios,mweb,android_vr")
+                    2 -> addOption("--extractor-args", "youtube:player_client=tv,web_safari,android")
+                    else -> addOption("--extractor-args", "youtube:player_client=android_vr,ios")
+                }
             }
 
             if (task.mediaKind == MediaKind.AUDIO) {
                 when {
-                    // Attempt 0 with FFmpeg ready: extract & transcode to requested format/bitrate
+                    // Attempt 0 with FFmpeg: extract & encode requested container & bitrate
                     attempt == 0 && ffmpegReady -> {
                         addOption("-x")
                         addOption("--audio-format", targetContainer)
@@ -400,18 +448,20 @@ class DownloadService : Service() {
                         addOption("--audio-quality", "${kbps}K")
                         addOption("-f", "bestaudio/best")
                     }
-                    // Attempt 1 with FFmpeg ready: simpler audio extraction (m4a if mp3 failed, default quality)
+                    // Attempt 1 with FFmpeg: m4a extraction (avoids libmp3lame issues)
                     attempt == 1 && ffmpegReady -> {
                         addOption("-x")
-                        addOption("--audio-format", if (targetContainer == "mp3") "m4a" else targetContainer)
+                        addOption("--audio-format", "m4a")
                         addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
                     }
-                    // Fallback without FFmpeg transcoding: grab direct best playable audio stream
+                    // Attempt 2 & 3: direct audio stream with ZERO FFmpeg transcoding
                     else -> {
-                        addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                        addOption("-f", "bestaudio[ext=m4a]/bestaudio/best[acodec!=none]/best")
                     }
                 }
             } else {
+                val heightMatch = HEIGHT_PATTERN.matcher(task.formatLabel)
+                val h = if (heightMatch.find()) heightMatch.group(1)?.toIntOrNull() else null
                 when (attempt) {
                     0 -> {
                         if (ffmpegReady) {
@@ -422,8 +472,7 @@ class DownloadService : Service() {
                         }
                     }
                     1 -> {
-                        val heightMatch = HEIGHT_PATTERN.matcher(task.formatLabel)
-                        val h = if (heightMatch.find()) heightMatch.group(1)?.toIntOrNull() else null
+                        // Prefer single progressive/combined stream first to avoid split-DASH 403s
                         val selector = if (h != null && h > 0) {
                             "best[height<=$h][ext=mp4]/best[height<=$h]/best[ext=mp4]/best"
                         } else {
@@ -431,8 +480,16 @@ class DownloadService : Service() {
                         }
                         addOption("-f", selector)
                     }
+                    2 -> {
+                        if (ffmpegReady) {
+                            addOption("-f", "bestvideo+bestaudio/best")
+                            addOption("--merge-output-format", "mp4")
+                        } else {
+                            addOption("-f", "best")
+                        }
+                    }
                     else -> {
-                        addOption("-f", "best[ext=mp4]/best")
+                        addOption("-f", "best")
                     }
                 }
             }
@@ -455,8 +512,9 @@ class DownloadService : Service() {
         val pref = preferredExt.lowercase(Locale.ROOT)
         candidates.firstOrNull { it.extension.lowercase(Locale.ROOT) == pref }?.let { return it }
         if (kind == MediaKind.AUDIO) {
-            candidates.firstOrNull { it.extension.lowercase(Locale.ROOT) in setOf("mp3", "m4a", "opus", "ogg", "aac", "webm") }
-                ?.let { return it }
+            candidates.firstOrNull {
+                it.extension.lowercase(Locale.ROOT) in setOf("mp3", "m4a", "opus", "ogg", "aac", "webm")
+            }?.let { return it }
         }
         return candidates.maxByOrNull { it.length() }
     }
@@ -467,24 +525,31 @@ class DownloadService : Service() {
             line.contains("[Fixup", ignoreCase = true) ||
             line.contains("[ffmpeg]", ignoreCase = true) ||
             line.contains("Merging formats", ignoreCase = true) ||
-            line.contains("Destination:", ignoreCase = true) && line.contains(".mp3", ignoreCase = true)
+            (line.contains("Destination:", ignoreCase = true) && line.contains(".mp3", ignoreCase = true))
     }
 
     private fun classifyError(raw: String, defaultCode: String): String {
         val lower = raw.lowercase(Locale.ROOT)
         return when {
+            lower.contains("sign in to confirm") || lower.contains("not a bot") ||
+                lower.contains("cookies-from-browser") -> "error_bot_check"
+            lower.contains("private video") || lower.contains("video unavailable") ||
+                lower.contains("has been removed") || lower.contains("members-only") ->
+                "error_video_unavailable"
+            lower.contains("age-restricted") || lower.contains("confirm your age") ->
+                "error_age_restricted"
             lower.contains("ffmpeg") || lower.contains("ffprobe") || lower.contains("postprocessing") ||
                 lower.contains("audio conversion failed") -> "error_ffmpeg_unavailable"
-            lower.contains("403") || lower.contains("forbidden") || lower.contains("sign in to confirm") ->
-                "error_http_forbidden"
+            lower.contains("403") || lower.contains("forbidden") -> "error_http_forbidden"
             lower.contains("requested format is not available") || lower.contains("no video formats found") ->
                 "error_format_unavailable"
-            lower.contains("timed out") || lower.contains("timeout") || lower.contains("unable to download") ||
-                lower.contains("connection reset") || lower.contains("temporary failure") ->
-                "error_network_timeout"
-            lower.contains("no space left") || lower.contains("enospc") ->
-                "error_insufficient_storage"
-            else -> defaultCode
+            lower.contains("timed out") || lower.contains("timeout") || lower.contains("connection reset") ||
+                lower.contains("temporary failure") -> "error_network_timeout"
+            lower.contains("no space left") || lower.contains("enospc") -> "error_insufficient_storage"
+            else -> {
+                val clean = FormatUtils.cleanErrorMessage(raw)
+                if (clean.length >= 6) "raw:$clean" else defaultCode
+            }
         }
     }
 

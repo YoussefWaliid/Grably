@@ -10,6 +10,7 @@ import com.example.data.local.MediaStoreRepository
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.VeloDatabase
 import com.example.updater.AutoUpdater
+import com.example.util.FormatUtils
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
@@ -22,10 +23,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+enum class EngineUpdateResult { UPDATED, UP_TO_DATE, FAILED }
+
 class VeloApp : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engineMutex = Mutex()
+    private val engineUpdateMutex = Mutex()
 
     lateinit var database: VeloDatabase
         private set
@@ -46,6 +50,12 @@ class VeloApp : Application() {
     private val _isFfmpegReady = MutableStateFlow(false)
     val isFfmpegReady: StateFlow<Boolean> = _isFfmpegReady.asStateFlow()
 
+    private val _engineVersion = MutableStateFlow<String?>(null)
+    val engineVersion: StateFlow<String?> = _engineVersion.asStateFlow()
+
+    private val _isUpdatingEngine = MutableStateFlow(false)
+    val isUpdatingEngine: StateFlow<Boolean> = _isUpdatingEngine.asStateFlow()
+
     override fun onCreate() {
         super.onCreate()
         database = VeloDatabase.getInstance(this)
@@ -59,7 +69,10 @@ class VeloApp : Application() {
 
         appScope.launch {
             autoUpdater.cleanupOldApks()
-            ensureEngineInitialized()
+            val ready = ensureEngineInitialized()
+            if (ready && FormatUtils.isNetworkConnected(this@VeloApp)) {
+                updateYtDlpEngine(force = false, preferNightly = false)
+            }
         }
     }
 
@@ -73,6 +86,9 @@ class VeloApp : Application() {
                     true
                 }.getOrDefault(false)
                 _isEngineReady.value = ytdlOk
+                if (ytdlOk) {
+                    refreshEngineVersion()
+                }
             }
             if (ytdlOk && !_isFfmpegReady.value) {
                 val ffmpegOk = runCatching {
@@ -89,6 +105,61 @@ class VeloApp : Application() {
         if (_isFfmpegReady.value) return true
         ensureEngineInitialized()
         return _isFfmpegReady.value
+    }
+
+    suspend fun updateYtDlpEngine(
+        force: Boolean = false,
+        preferNightly: Boolean = false
+    ): EngineUpdateResult = engineUpdateMutex.withLock {
+        if (!FormatUtils.isNetworkConnected(this)) return@withLock EngineUpdateResult.FAILED
+        if (!ensureEngineInitialized()) return@withLock EngineUpdateResult.FAILED
+
+        val now = System.currentTimeMillis()
+        val lastCheck = runCatching { preferencesRepository.getLastYtDlpUpdateMs() }.getOrDefault(0L)
+        if (!force && (now - lastCheck) < AUTO_UPDATE_INTERVAL_MS) {
+            return@withLock EngineUpdateResult.UP_TO_DATE
+        }
+
+        _isUpdatingEngine.value = true
+        return@withLock try {
+            val primaryChannel = if (preferNightly) {
+                YoutubeDL.UpdateChannel._NIGHTLY
+            } else {
+                YoutubeDL.UpdateChannel._STABLE
+            }
+            val primaryStatus = runCatching {
+                YoutubeDL.getInstance().updateYoutubeDL(this, primaryChannel)
+            }.getOrNull()
+
+            val finalStatus = if (primaryStatus == null && !preferNightly) {
+                runCatching {
+                    YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel._NIGHTLY)
+                }.getOrNull()
+            } else {
+                primaryStatus
+            }
+
+            if (finalStatus != null) {
+                runCatching { preferencesRepository.setLastYtDlpUpdateMs(now) }
+                refreshEngineVersion()
+                when (finalStatus) {
+                    YoutubeDL.UpdateStatus.DONE -> EngineUpdateResult.UPDATED
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> EngineUpdateResult.UP_TO_DATE
+                }
+            } else {
+                EngineUpdateResult.FAILED
+            }
+        } finally {
+            _isUpdatingEngine.value = false
+        }
+    }
+
+    private fun refreshEngineVersion() {
+        val ver = runCatching {
+            YoutubeDL.getInstance().versionName(this)?.takeIf { it.isNotBlank() }
+                ?: YoutubeDL.getInstance().version(this)?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+        _engineVersion.value = ver
     }
 
     private fun createNotificationChannels() {
@@ -121,5 +192,6 @@ class VeloApp : Application() {
     companion object {
         const val CHANNEL_DOWNLOADS = "velo_downloads"
         const val CHANNEL_PLAYBACK = "velo_playback"
+        private const val AUTO_UPDATE_INTERVAL_MS = 12L * 60L * 60L * 1000L
     }
 }

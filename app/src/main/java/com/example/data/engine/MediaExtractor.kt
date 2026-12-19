@@ -89,8 +89,12 @@ class MediaExtractor {
         activeProcessId.set(procId)
 
         return@withContext try {
-            val rawOut = runExtractAttempt(url, procId, useFallbackClient = false)
-                .ifBlank { runExtractAttempt(url, procId, useFallbackClient = true) }
+            val isYouTube = com.example.util.FormatUtils.isYouTubeUrl(url)
+            val rawOut = runExtractAttempt(url, procId, attempt = 0, isYouTube = isYouTube)
+                .ifBlank { runExtractAttempt(url, procId, attempt = 1, isYouTube = isYouTube) }
+                .ifBlank {
+                    if (isYouTube) runExtractAttempt(url, procId, attempt = 2, isYouTube = true) else ""
+                }
             if (rawOut.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("extract_empty"))
             }
@@ -108,7 +112,12 @@ class MediaExtractor {
         }
     }
 
-    private fun runExtractAttempt(url: String, procId: String, useFallbackClient: Boolean): String {
+    private fun runExtractAttempt(
+        url: String,
+        procId: String,
+        attempt: Int,
+        isYouTube: Boolean
+    ): String {
         return runCatching {
             val request = YoutubeDLRequest(url).apply {
                 addOption("--dump-single-json")
@@ -122,10 +131,15 @@ class MediaExtractor {
                 addOption("--no-write-auto-subs")
                 addOption("--no-write-thumbnail")
                 addOption("--no-write-info-json")
-                addOption("--socket-timeout", "15")
-                if (useFallbackClient) {
-                    addOption("--force-ipv4")
-                    addOption("--extractor-args", "youtube:player_client=android,web")
+                addOption("--socket-timeout", "20")
+                if (attempt >= 1) {
+                    addOption("--rm-cache-dir")
+                }
+                if (isYouTube) {
+                    when (attempt) {
+                        1 -> addOption("--extractor-args", "youtube:player_client=ios,mweb,android_vr")
+                        2 -> addOption("--extractor-args", "youtube:player_client=tv,web_safari,android")
+                    }
                 }
             }
             YoutubeDL.getInstance().execute(request, procId).out?.trim().orEmpty()

@@ -32,6 +32,7 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val RESUME_POSITIONS_JSON = stringPreferencesKey("resume_positions_json")
+        val LAST_YTDLP_UPDATE_MS = stringPreferencesKey("last_ytdlp_update_ms")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.veloDataStore.data.map { prefs ->
@@ -132,5 +133,13 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.veloDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun getLastYtDlpUpdateMs(): Long {
+        return context.veloDataStore.data.first()[Keys.LAST_YTDLP_UPDATE_MS]?.toLongOrNull() ?: 0L
+    }
+
+    suspend fun setLastYtDlpUpdateMs(timestampMs: Long) {
+        context.veloDataStore.edit { it[Keys.LAST_YTDLP_UPDATE_MS] = timestampMs.toString() }
     }
 }

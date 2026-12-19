@@ -179,7 +179,15 @@
     <string name="notification_channel_playback">Media Playback</string>
     <string name="notification_channel_playback_desc">Controls for background audio and video playback</string>
     <string name="status_converting">Preparing file…</string>
+    <string name="status_updating_engine">Updating engine…</string>
     <string name="action_clear_short">Clear</string>
+    <string name="action_update_short">Update</string>
+    <string name="engine_updated">Download engine updated.</string>
+    <string name="engine_up_to_date">Download engine is up to date.</string>
+    <string name="engine_update_failed">Could not update engine right now.</string>
+    <string name="error_bot_check">YouTube requested verification for this network. Try switching network or updating the engine in Settings.</string>
+    <string name="error_video_unavailable">This video is private, removed, or unavailable.</string>
+    <string name="error_age_restricted">This video is age-restricted and requires sign-in.</string>
     <string name="home_headline_minimal">Download anything,\nplay offline.</string>
     <string name="home_subtitle_minimal">Paste a video or audio link to save in full quality.</string>
 </resources>

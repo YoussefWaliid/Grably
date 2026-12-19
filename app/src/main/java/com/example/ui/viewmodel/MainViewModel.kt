@@ -47,6 +47,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
 
     val isEngineReady: StateFlow<Boolean> = app.isEngineReady
+    val engineVersion: StateFlow<String?> = app.engineVersion
+    val isUpdatingEngine: StateFlow<Boolean> = app.isUpdatingEngine
 
     val allDownloads: StateFlow<List<DownloadEntity>> = app.downloadRepository.allDownloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -265,8 +267,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val result = app.mediaExtractor.fetchMediaInfo(validUrl)
+            val finalResult = if (result.isFailure && FormatUtils.isYouTubeUrl(validUrl)) {
+                val updated = app.updateYtDlpEngine(force = true, preferNightly = true)
+                if (updated == com.example.EngineUpdateResult.UPDATED) {
+                    app.mediaExtractor.fetchMediaInfo(validUrl)
+                } else {
+                    result
+                }
+            } else {
+                result
+            }
             previewJob?.cancel()
-            result.onSuccess { info ->
+            finalResult.onSuccess { info ->
                 _parseState.value = ParseUiState.Ready(info)
             }.onFailure {
                 // Only report error if this extraction wasn't cancelled by a newer URL
@@ -599,6 +611,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showUnknownSourcesDialog.value = false
         if (app.autoUpdater.canRequestPackageInstalls()) {
             attemptInstallPendingApk()
+        }
+    }
+
+    fun updateEngineManually() {
+        viewModelScope.launch {
+            val result = app.updateYtDlpEngine(force = true, preferNightly = true)
+            val msg = when (result) {
+                com.example.EngineUpdateResult.UPDATED -> R.string.engine_updated
+                com.example.EngineUpdateResult.UP_TO_DATE -> R.string.engine_up_to_date
+                com.example.EngineUpdateResult.FAILED -> R.string.engine_update_failed
+            }
+            _snackbarEvents.tryEmit(msg)
         }
     }
 
