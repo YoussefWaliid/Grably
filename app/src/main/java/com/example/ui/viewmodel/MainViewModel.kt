@@ -25,6 +25,7 @@ import com.example.player.PlayerControllerHolder
 import com.example.service.DownloadService
 import com.example.updater.CheckResult
 import com.example.util.FormatUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val preferences: StateFlow<AppPreferences> = app.preferencesRepository.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+    private val _tempCacheBytes = MutableStateFlow(0L)
+    val tempCacheBytes: StateFlow<Long> = _tempCacheBytes.asStateFlow()
 
     val isEngineReady: StateFlow<Boolean> = app.isEngineReady
     val engineVersion: StateFlow<String?> = app.engineVersion
@@ -530,6 +534,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Preferences actions
     fun setThemeMode(mode: AppThemeMode) = viewModelScope.launch {
         app.preferencesRepository.setThemeMode(mode)
+    }
+
+    fun setBackgroundMode(mode: com.example.data.model.AppBackgroundMode) = viewModelScope.launch {
+        app.preferencesRepository.setBackgroundMode(mode)
+    }
+
+    fun setAccentColorId(id: Int) = viewModelScope.launch {
+        app.preferencesRepository.setAccentColorId(id)
+    }
+
+    fun setParallelConnections(count: Int) = viewModelScope.launch {
+        app.preferencesRepository.setParallelConnections(count)
+    }
+
+    fun setPlaybackSpeed(speed: Float) = viewModelScope.launch {
+        app.preferencesRepository.setPlaybackSpeed(speed)
+    }
+
+    fun refreshTempCacheSize() = viewModelScope.launch(Dispatchers.IO) {
+        val dir = java.io.File(app.cacheDir, "downloads")
+        val size = if (dir.exists()) {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } else 0L
+        _tempCacheBytes.value = size
+    }
+
+    fun clearTempFiles() = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            java.io.File(app.cacheDir, "downloads").deleteRecursively()
+        }
+        _tempCacheBytes.value = 0L
+        _snackbarEvents.tryEmit(R.string.settings_temp_cleared)
+    }
+
+    fun clearAllDownloadHistory() = viewModelScope.launch(Dispatchers.IO) {
+        allDownloads.value
+            .filter {
+                it.downloadStatus != DownloadStatus.DOWNLOADING &&
+                    it.downloadStatus != DownloadStatus.QUEUED &&
+                    it.downloadStatus != DownloadStatus.PROCESSING
+            }
+            .forEach { app.downloadRepository.deleteById(it.id) }
+        _snackbarEvents.tryEmit(R.string.settings_history_cleared)
     }
 
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch {

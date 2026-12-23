@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,9 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -38,7 +40,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,12 +57,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadEntity
 import com.example.data.model.DownloadStatus
 import com.example.data.model.DownloadsFilter
 import com.example.data.model.MediaKind
+import com.example.ui.components.GlassCard
+import com.example.ui.theme.LocalVeloAppearance
 import com.example.util.FormatUtils
 
 @Composable
@@ -79,7 +83,8 @@ fun DownloadsScreen(
     onClearCompleted: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val hasCompleted = downloads.any {
+    val appearance = LocalVeloAppearance.current
+    val hasClearable = downloads.any {
         it.downloadStatus == DownloadStatus.COMPLETED || it.downloadStatus == DownloadStatus.CANCELLED
     }
 
@@ -87,53 +92,68 @@ fun DownloadsScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxSize()
     ) {
+        // Bold Header + Clear Broom Icon
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState())
+            Text(
+                text = stringResource(R.string.downloads_title),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 32.sp
+                ),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            IconButton(
+                onClick = onClearCompleted,
+                enabled = hasClearable,
+                modifier = Modifier.testTag("clear_completed_button")
             ) {
-                MinimalPillFilter(
-                    label = stringResource(R.string.filter_all),
-                    selected = activeFilter == DownloadsFilter.ALL,
-                    onClick = { onFilterChange(DownloadsFilter.ALL) },
-                    tag = "downloads_filter_all"
-                )
-                MinimalPillFilter(
-                    label = stringResource(R.string.filter_active),
-                    selected = activeFilter == DownloadsFilter.ACTIVE,
-                    onClick = { onFilterChange(DownloadsFilter.ACTIVE) },
-                    tag = "downloads_filter_active"
-                )
-                MinimalPillFilter(
-                    label = stringResource(R.string.filter_completed),
-                    selected = activeFilter == DownloadsFilter.COMPLETED,
-                    onClick = { onFilterChange(DownloadsFilter.COMPLETED) },
-                    tag = "downloads_filter_completed"
+                Icon(
+                    imageVector = Icons.Rounded.CleaningServices,
+                    contentDescription = stringResource(R.string.action_clear_history),
+                    tint = if (hasClearable) {
+                        appearance.accent.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            if (hasCompleted && activeFilter != DownloadsFilter.ACTIVE) {
-                TextButton(
-                    onClick = onClearCompleted,
-                    modifier = Modifier.testTag("clear_completed_button")
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_clear_short),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+        }
+
+        // Glass Pill Filter Strip
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+        ) {
+            MinimalPillFilter(
+                label = stringResource(R.string.filter_all),
+                selected = activeFilter == DownloadsFilter.ALL,
+                onClick = { onFilterChange(DownloadsFilter.ALL) },
+                tag = "downloads_filter_all"
+            )
+            MinimalPillFilter(
+                label = stringResource(R.string.filter_active),
+                selected = activeFilter == DownloadsFilter.ACTIVE,
+                onClick = { onFilterChange(DownloadsFilter.ACTIVE) },
+                tag = "downloads_filter_active"
+            )
+            MinimalPillFilter(
+                label = stringResource(R.string.filter_completed),
+                selected = activeFilter == DownloadsFilter.COMPLETED,
+                onClick = { onFilterChange(DownloadsFilter.COMPLETED) },
+                tag = "downloads_filter_completed"
+            )
         }
 
         if (downloads.isEmpty()) {
@@ -148,25 +168,27 @@ fun DownloadsScreen(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                            .background(
+                                if (appearance.isDark) Color.White else MaterialTheme.colorScheme.onBackground
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DownloadDone,
+                            imageVector = Icons.Rounded.ArrowDownward,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp)
+                            tint = if (appearance.isDark) Color(0xFF0B1020) else Color.White,
+                            modifier = Modifier.size(34.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
                     Text(
                         text = stringResource(R.string.downloads_empty_title),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.downloads_empty_desc),
+                        text = stringResource(R.string.downloads_empty_sub),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -175,7 +197,7 @@ fun DownloadsScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxSize()
@@ -206,40 +228,35 @@ internal fun MinimalPillFilter(
     onClick: () -> Unit,
     tag: String
 ) {
+    val appearance = LocalVeloAppearance.current
     val bg by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onBackground
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
+        targetValue = if (selected) appearance.accent.primary else appearance.glassSurface,
         label = "filterPillBg"
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.background
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        targetValue = if (selected) appearance.accent.onPrimary else MaterialTheme.colorScheme.onSurface,
         label = "filterPillFg"
     )
+    val border = if (selected) null else BorderStroke(0.8.dp, appearance.glassBorder)
 
     Surface(
         color = bg,
         shape = RoundedCornerShape(100.dp),
+        border = border,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .height(40.dp)
+            .height(38.dp)
             .clip(RoundedCornerShape(100.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 14.dp)
+            modifier = Modifier.padding(horizontal = 18.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = fg,
@@ -262,18 +279,18 @@ private fun DownloadItemCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appearance = LocalVeloAppearance.current
     val status = entity.downloadStatus
     val isActive = status == DownloadStatus.DOWNLOADING ||
         status == DownloadStatus.QUEUED ||
         status == DownloadStatus.PROCESSING
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    GlassCard(
         shape = RoundedCornerShape(22.dp),
+        onClick = if (status == DownloadStatus.COMPLETED) onPlay else null,
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize()
-            .clickable(enabled = status == DownloadStatus.COMPLETED, onClick = onPlay)
             .testTag("download_card_${entity.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -282,7 +299,7 @@ private fun DownloadItemCard(
                     modifier = Modifier
                         .size(width = 92.dp, height = 60.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(appearance.glassSurfaceStrong)
                 ) {
                     if (!entity.thumbnailUrl.isNullOrBlank()) {
                         AsyncImage(
@@ -361,8 +378,8 @@ private fun DownloadItemCard(
                             .fillMaxWidth()
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = appearance.accent.primary,
+                        trackColor = appearance.glassSurfaceStrong,
                         strokeCap = StrokeCap.Round
                     )
                 } else {
@@ -375,9 +392,9 @@ private fun DownloadItemCard(
                         color = if (status == DownloadStatus.PAUSED) {
                             MaterialTheme.colorScheme.tertiary
                         } else {
-                            MaterialTheme.colorScheme.primary
+                            appearance.accent.primary
                         },
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        trackColor = appearance.glassSurfaceStrong,
                         strokeCap = StrokeCap.Round
                     )
                 }
@@ -409,7 +426,7 @@ private fun DownloadItemCard(
                         Text(
                             text = "${entity.progressPercent}%",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            color = appearance.accent.primary
                         )
                     }
                 }
@@ -434,7 +451,7 @@ private fun DownloadItemCard(
                     else -> stringResource(R.string.error_download_failed)
                 }
                 Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -479,8 +496,8 @@ private fun DownloadItemCard(
                             SoftActionIcon(
                                 icon = Icons.Rounded.PlayArrow,
                                 description = stringResource(R.string.action_play),
-                                tint = MaterialTheme.colorScheme.primary,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                tint = appearance.accent.primary,
+                                containerColor = appearance.accent.primary.copy(alpha = 0.16f),
                                 onClick = onPlay,
                                 tag = "download_play_${entity.id}"
                             )
@@ -488,7 +505,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.Share,
                                 description = stringResource(R.string.action_share),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                containerColor = appearance.glassSurfaceStrong,
                                 onClick = onShare,
                                 tag = "download_share_${entity.id}"
                             )
@@ -496,7 +513,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.DeleteOutline,
                                 description = stringResource(R.string.action_remove),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                containerColor = appearance.glassSurfaceStrong,
                                 onClick = onDelete,
                                 tag = "download_delete_${entity.id}"
                             )
@@ -506,7 +523,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.Pause,
                                 description = stringResource(R.string.action_pause),
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                containerColor = appearance.glassSurfaceStrong,
                                 onClick = onPause,
                                 tag = "download_pause_${entity.id}"
                             )
@@ -514,7 +531,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.Close,
                                 description = stringResource(R.string.action_cancel),
                                 tint = MaterialTheme.colorScheme.error,
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
                                 onClick = onCancel,
                                 tag = "download_cancel_${entity.id}"
                             )
@@ -523,8 +540,8 @@ private fun DownloadItemCard(
                             SoftActionIcon(
                                 icon = Icons.Rounded.PlayArrow,
                                 description = stringResource(R.string.action_resume),
-                                tint = MaterialTheme.colorScheme.primary,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                tint = appearance.accent.primary,
+                                containerColor = appearance.accent.primary.copy(alpha = 0.16f),
                                 onClick = onResume,
                                 tag = "download_resume_${entity.id}"
                             )
@@ -532,7 +549,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.Close,
                                 description = stringResource(R.string.action_cancel),
                                 tint = MaterialTheme.colorScheme.error,
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
                                 onClick = onCancel,
                                 tag = "download_cancel_${entity.id}"
                             )
@@ -541,8 +558,8 @@ private fun DownloadItemCard(
                             SoftActionIcon(
                                 icon = Icons.Rounded.Refresh,
                                 description = stringResource(R.string.action_retry),
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                containerColor = MaterialTheme.colorScheme.primary,
+                                tint = appearance.accent.onPrimary,
+                                containerColor = appearance.accent.primary,
                                 onClick = onRetry,
                                 tag = "download_retry_${entity.id}"
                             )
@@ -550,7 +567,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.DeleteOutline,
                                 description = stringResource(R.string.action_remove),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                containerColor = appearance.glassSurfaceStrong,
                                 onClick = onDelete,
                                 tag = "download_delete_${entity.id}"
                             )
@@ -560,7 +577,7 @@ private fun DownloadItemCard(
                                 icon = Icons.Rounded.DeleteOutline,
                                 description = stringResource(R.string.action_remove),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                containerColor = appearance.glassSurfaceStrong,
                                 onClick = onDelete,
                                 tag = "download_delete_${entity.id}"
                             )
@@ -605,11 +622,12 @@ private fun SoftActionIcon(
 
 @Composable
 private fun StatusDotLabel(status: DownloadStatus) {
+    val appearance = LocalVeloAppearance.current
     val (labelRes, color) = when (status) {
         DownloadStatus.COMPLETED -> R.string.status_completed to MaterialTheme.colorScheme.secondary
         DownloadStatus.FAILED -> R.string.status_failed to MaterialTheme.colorScheme.error
-        DownloadStatus.DOWNLOADING -> R.string.status_downloading to MaterialTheme.colorScheme.primary
-        DownloadStatus.PROCESSING -> R.string.status_converting to MaterialTheme.colorScheme.primary
+        DownloadStatus.DOWNLOADING -> R.string.status_downloading to appearance.accent.primary
+        DownloadStatus.PROCESSING -> R.string.status_converting to appearance.accent.primary
         DownloadStatus.PAUSED -> R.string.status_paused to MaterialTheme.colorScheme.tertiary
         DownloadStatus.CANCELLED -> R.string.status_cancelled to MaterialTheme.colorScheme.onSurfaceVariant
         DownloadStatus.QUEUED -> R.string.status_queued to MaterialTheme.colorScheme.onSurfaceVariant

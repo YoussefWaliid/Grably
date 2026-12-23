@@ -550,6 +550,7 @@ object NativeStreamDownloader {
         videoFile: File,
         audioFile: File,
         isCancelled: () -> Boolean,
+        perStreamConcurrency: Int = DUAL_STREAM_CONCURRENCY,
         onFirstByte: (ttfbMs: Long) -> Unit = {},
         onProgress: (StreamProgress) -> Unit = {}
     ): StreamDownloadResult = coroutineScope {
@@ -584,6 +585,7 @@ object NativeStreamDownloader {
         }
 
         val checkCancel = { isCancelled() || aborted.get() }
+        val workers = perStreamConcurrency.coerceIn(2, 6)
 
         val videoJob = async(Dispatchers.IO) {
             downloadToFile(
@@ -591,7 +593,7 @@ object NativeStreamDownloader {
                 stream = videoStream,
                 destFile = videoFile,
                 isCancelled = checkCancel,
-                concurrency = DUAL_STREAM_CONCURRENCY,
+                concurrency = workers,
                 onFirstByte = { ttfb ->
                     if (firstByteSent.compareAndSet(false, true)) onFirstByte(ttfb)
                 },
@@ -614,7 +616,7 @@ object NativeStreamDownloader {
                 stream = audioStream,
                 destFile = audioFile,
                 isCancelled = checkCancel,
-                concurrency = DUAL_STREAM_CONCURRENCY,
+                concurrency = workers,
                 onFirstByte = { ttfb ->
                     if (firstByteSent.compareAndSet(false, true)) onFirstByte(ttfb)
                 },

@@ -333,6 +333,10 @@ class DownloadService : Service() {
         val targetContainer = task.container.lowercase(Locale.ROOT).ifBlank {
             if (task.mediaKind == MediaKind.AUDIO) "mp3" else "mp4"
         }
+        val parallel = runCatching {
+            app.preferencesRepository.getParallelConnections()
+        }.getOrDefault(6).coerceIn(2, 8)
+        val dualWorkers = (parallel / 2).coerceIn(2, 4)
 
         // Immediately show Downloading state with real byte progress once stream opens
         app.downloadRepository.updateProgress(
@@ -384,6 +388,7 @@ class DownloadService : Service() {
                     stream = streams.video,
                     destFile = finalFile,
                     isCancelled = isCancelled,
+                    concurrency = parallel,
                     onFirstByte = { ttfb ->
                         if (BuildConfig.DEBUG) Log.d("VeloPerf", "Progressive TTFB=${ttfb}ms")
                     },
@@ -402,6 +407,7 @@ class DownloadService : Service() {
                     videoFile = vFile,
                     audioFile = aFile,
                     isCancelled = isCancelled,
+                    perStreamConcurrency = dualWorkers,
                     onFirstByte = { ttfb ->
                         if (BuildConfig.DEBUG) Log.d("VeloPerf", "Adaptive TTFB=${ttfb}ms")
                     },
@@ -434,6 +440,7 @@ class DownloadService : Service() {
                     stream = streams.audio,
                     destFile = rawAudio,
                     isCancelled = isCancelled,
+                    concurrency = parallel,
                     onFirstByte = { ttfb ->
                         if (BuildConfig.DEBUG) Log.d("VeloPerf", "Audio TTFB=${ttfb}ms")
                     },

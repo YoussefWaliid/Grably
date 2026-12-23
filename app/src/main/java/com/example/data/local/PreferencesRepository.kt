@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AppBackgroundMode
 import com.example.data.model.AppPreferences
 import com.example.data.model.AppThemeMode
 import com.example.data.model.MediaKind
@@ -22,11 +23,14 @@ private val Context.veloDataStore: DataStore<Preferences> by preferencesDataStor
 class PreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val BACKGROUND_MODE = stringPreferencesKey("background_mode")
+        val ACCENT_COLOR_ID = intPreferencesKey("accent_color_id")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val DEFAULT_KIND = stringPreferencesKey("default_kind")
         val PREFERRED_VIDEO_HEIGHT = intPreferencesKey("preferred_video_height")
         val PREFERRED_AUDIO_FORMAT = stringPreferencesKey("preferred_audio_format")
         val PREFERRED_AUDIO_BITRATE = intPreferencesKey("preferred_audio_bitrate")
+        val PARALLEL_CONNECTIONS = intPreferencesKey("parallel_connections")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val CLIPBOARD_AUTO_DETECT = booleanPreferencesKey("clipboard_auto_detect")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
@@ -36,10 +40,19 @@ class PreferencesRepository(private val context: Context) {
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.veloDataStore.data.map { prefs ->
+        val rawTheme = prefs[Keys.THEME_MODE]?.let {
+            runCatching { AppThemeMode.valueOf(it) }.getOrNull()
+        } ?: AppThemeMode.DARK
+        val bgMode = prefs[Keys.BACKGROUND_MODE]?.let {
+            runCatching { AppBackgroundMode.valueOf(it) }.getOrNull()
+        } ?: when (rawTheme) {
+            AppThemeMode.LIGHT -> AppBackgroundMode.LIGHT
+            else -> AppBackgroundMode.AURORA
+        }
         AppPreferences(
-            themeMode = prefs[Keys.THEME_MODE]?.let {
-                runCatching { AppThemeMode.valueOf(it) }.getOrNull()
-            } ?: AppThemeMode.DARK,
+            themeMode = rawTheme,
+            backgroundMode = bgMode,
+            accentColorId = (prefs[Keys.ACCENT_COLOR_ID] ?: 0).coerceIn(0, 8),
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
             defaultKind = prefs[Keys.DEFAULT_KIND]?.let {
                 runCatching { MediaKind.valueOf(it) }.getOrNull()
@@ -47,11 +60,16 @@ class PreferencesRepository(private val context: Context) {
             preferredVideoHeight = prefs[Keys.PREFERRED_VIDEO_HEIGHT] ?: 720,
             preferredAudioFormat = prefs[Keys.PREFERRED_AUDIO_FORMAT] ?: "mp3",
             preferredAudioBitrate = prefs[Keys.PREFERRED_AUDIO_BITRATE] ?: 192,
+            parallelConnections = (prefs[Keys.PARALLEL_CONNECTIONS] ?: 6).coerceIn(2, 8),
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             clipboardAutoDetect = prefs[Keys.CLIPBOARD_AUTO_DETECT] ?: true,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f
         )
+    }
+
+    suspend fun getParallelConnections(): Int {
+        return (context.veloDataStore.data.first()[Keys.PARALLEL_CONNECTIONS] ?: 6).coerceIn(2, 8)
     }
 
     suspend fun getPlaybackSpeed(): Float {
@@ -100,7 +118,30 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
-        context.veloDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        context.veloDataStore.edit {
+            it[Keys.THEME_MODE] = mode.name
+            if (mode == AppThemeMode.LIGHT) it[Keys.BACKGROUND_MODE] = AppBackgroundMode.LIGHT.name
+            else if (mode == AppThemeMode.DARK) it[Keys.BACKGROUND_MODE] = AppBackgroundMode.AURORA.name
+        }
+    }
+
+    suspend fun setBackgroundMode(mode: AppBackgroundMode) {
+        context.veloDataStore.edit {
+            it[Keys.BACKGROUND_MODE] = mode.name
+            it[Keys.THEME_MODE] = if (mode == AppBackgroundMode.LIGHT) {
+                AppThemeMode.LIGHT.name
+            } else {
+                AppThemeMode.DARK.name
+            }
+        }
+    }
+
+    suspend fun setAccentColorId(id: Int) {
+        context.veloDataStore.edit { it[Keys.ACCENT_COLOR_ID] = id.coerceIn(0, 8) }
+    }
+
+    suspend fun setParallelConnections(count: Int) {
+        context.veloDataStore.edit { it[Keys.PARALLEL_CONNECTIONS] = count.coerceIn(2, 8) }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {

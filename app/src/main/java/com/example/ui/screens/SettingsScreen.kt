@@ -1,12 +1,11 @@
 package com.example.ui.screens
 
-import android.os.Build
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,621 +14,438 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.ArrowCircleDown
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Help
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.model.AppBackgroundMode
 import com.example.data.model.AppPreferences
-import com.example.data.model.AppThemeMode
 import com.example.data.model.MediaKind
 import com.example.data.model.UpdateState
+import com.example.ui.components.GlassCard
+import com.example.ui.components.VeloAppBadge
+import com.example.ui.theme.BadgeAmber
+import com.example.ui.theme.BadgeBlue
+import com.example.ui.theme.BadgeBrown
+import com.example.ui.theme.BadgeCyan
+import com.example.ui.theme.BadgeGreen
+import com.example.ui.theme.BadgeIndigo
+import com.example.ui.theme.BadgePink
+import com.example.ui.theme.BadgePurple
+import com.example.ui.theme.BadgeRed
+import com.example.util.FormatUtils
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class SettingsDestination {
+    HUB,
+    APPEARANCE,
+    DOWNLOADS,
+    PLAYER,
+    ABOUT,
+    FAQ
+}
+
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
+    tempCacheBytes: Long,
     isEngineReady: Boolean,
     engineVersion: String?,
     isUpdatingEngine: Boolean,
     updateState: UpdateState,
-    onBack: () -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit,
+    onBackgroundModeChange: (AppBackgroundMode) -> Unit,
+    onAccentColorChange: (Int) -> Unit,
     onDefaultKindChange: (MediaKind) -> Unit,
     onVideoQualityChange: (Int) -> Unit,
     onAudioFormatChange: (String) -> Unit,
     onAudioBitrateChange: (Int) -> Unit,
+    onParallelConnectionsChange: (Int) -> Unit,
+    onPlaybackSpeedChange: (Float) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onClipboardDetectChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
     onCheckUpdatesClick: () -> Unit,
     onUpdateEngineClick: () -> Unit,
+    onClearTempFiles: () -> Unit,
+    onClearHistory: () -> Unit,
+    onRefreshTempSize: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onBack() }
+    var destination by remember { mutableStateOf(SettingsDestination.HUB) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
+    LaunchedEffect(destination) {
+        if (destination == SettingsDestination.HUB) {
+            onRefreshTempSize()
+        }
+    }
+
+    AnimatedContent(
+        targetState = destination,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "settingsNav",
+        modifier = modifier.fillMaxSize()
+    ) { screen ->
+        when (screen) {
+            SettingsDestination.APPEARANCE -> AppearanceSettingsScreen(
+                preferences = preferences,
+                onBackgroundModeChange = onBackgroundModeChange,
+                onAccentColorChange = onAccentColorChange,
+                onBack = { destination = SettingsDestination.HUB }
+            )
+            SettingsDestination.DOWNLOADS -> DownloadsSettingsScreen(
+                preferences = preferences,
+                isEngineReady = isEngineReady,
+                engineVersion = engineVersion,
+                isUpdatingEngine = isUpdatingEngine,
+                onVideoQualityChange = onVideoQualityChange,
+                onAudioFormatChange = onAudioFormatChange,
+                onAudioBitrateChange = onAudioBitrateChange,
+                onParallelConnectionsChange = onParallelConnectionsChange,
+                onWifiOnlyChange = onWifiOnlyChange,
+                onClipboardDetectChange = onClipboardDetectChange,
+                onUpdateEngineClick = onUpdateEngineClick,
+                onBack = { destination = SettingsDestination.HUB }
+            )
+            SettingsDestination.PLAYER -> PlayerSettingsScreen(
+                preferences = preferences,
+                onPlaybackSpeedChange = onPlaybackSpeedChange,
+                onBack = { destination = SettingsDestination.HUB }
+            )
+            SettingsDestination.ABOUT -> AboutSettingsScreen(
+                preferences = preferences,
+                isEngineReady = isEngineReady,
+                engineVersion = engineVersion,
+                updateState = updateState,
+                onAutoCheckUpdatesChange = onAutoCheckUpdatesChange,
+                onCheckUpdatesClick = onCheckUpdatesClick,
+                onBack = { destination = SettingsDestination.HUB }
+            )
+            SettingsDestination.FAQ -> FaqSettingsScreen(
+                onBack = { destination = SettingsDestination.HUB }
+            )
+            SettingsDestination.HUB -> SettingsHubContent(
+                preferences = preferences,
+                tempCacheBytes = tempCacheBytes,
+                onOpenAbout = { destination = SettingsDestination.ABOUT },
+                onOpenFaq = { destination = SettingsDestination.FAQ },
+                onOpenAppearance = { destination = SettingsDestination.APPEARANCE },
+                onOpenDownloads = { destination = SettingsDestination.DOWNLOADS },
+                onOpenPlayer = { destination = SettingsDestination.PLAYER },
+                onDefaultKindChange = onDefaultKindChange,
+                onAutoCheckUpdatesChange = onAutoCheckUpdatesChange,
+                onClearTempFiles = onClearTempFiles,
+                onRequestClearHistory = { showClearHistoryDialog = true }
+            )
+        }
+    }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text(stringResource(R.string.settings_clear_history_confirm)) },
+            text = { Text(stringResource(R.string.settings_clear_history_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearHistory()
+                    }
+                ) {
                     Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                },
-                navigationIcon = {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = CircleShape,
-                        modifier = Modifier.padding(start = 12.dp, end = 6.dp)
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("settings_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier
-    ) { innerPadding ->
-        LazyColumn(
-            contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 36.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            item {
-                SettingsGroup(title = stringResource(R.string.settings_section_appearance)) {
-                    SettingsSelectorBlock(
-                        icon = Icons.Rounded.Palette,
-                        title = stringResource(R.string.settings_theme),
-                        options = listOf(
-                            AppThemeMode.DARK to stringResource(R.string.settings_theme_dark),
-                            AppThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
-                            AppThemeMode.SYSTEM to stringResource(R.string.settings_theme_system)
-                        ),
-                        selected = preferences.themeMode,
-                        onSelect = onThemeModeChange
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        GroupDivider()
-                        SettingsSwitchRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = stringResource(R.string.settings_dynamic_color),
-                            subtitle = stringResource(R.string.settings_dynamic_color_desc),
-                            checked = preferences.dynamicColor,
-                            onCheckedChange = onDynamicColorChange
-                        )
-                    }
-                }
-            }
-
-            item {
-                SettingsGroup(title = stringResource(R.string.settings_section_downloads)) {
-                    SettingsSelectorBlock(
-                        icon = Icons.Rounded.VideoLibrary,
-                        title = stringResource(R.string.settings_default_type),
-                        options = listOf(
-                            MediaKind.VIDEO to stringResource(R.string.sheet_tab_video),
-                            MediaKind.AUDIO to stringResource(R.string.sheet_tab_audio)
-                        ),
-                        selected = preferences.defaultKind,
-                        onSelect = onDefaultKindChange
-                    )
-                    GroupDivider()
-                    SettingsSelectorBlock(
-                        icon = Icons.Rounded.HighQuality,
-                        title = stringResource(R.string.settings_video_quality),
-                        options = listOf(1080, 720, 480, 360).map { it to "${it}p" },
-                        selected = preferences.preferredVideoHeight,
-                        onSelect = onVideoQualityChange
-                    )
-                    GroupDivider()
-                    SettingsSelectorBlock(
-                        icon = Icons.Rounded.AudioFile,
-                        title = stringResource(R.string.settings_audio_format),
-                        options = listOf("mp3" to "MP3", "m4a" to "M4A"),
-                        selected = preferences.preferredAudioFormat.lowercase(),
-                        onSelect = onAudioFormatChange
-                    )
-                    GroupDivider()
-                    SettingsSelectorBlock(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = stringResource(R.string.settings_audio_bitrate),
-                        options = listOf(320, 256, 192, 128).map { it to "$it" },
-                        selected = preferences.preferredAudioBitrate,
-                        onSelect = onAudioBitrateChange
-                    )
-                    GroupDivider()
-                    SettingsSwitchRow(
-                        icon = Icons.Rounded.Wifi,
-                        title = stringResource(R.string.settings_wifi_only),
-                        subtitle = stringResource(R.string.settings_wifi_only_desc),
-                        checked = preferences.wifiOnly,
-                        onCheckedChange = onWifiOnlyChange
+                        text = stringResource(R.string.action_clear_short),
+                        color = BadgeRed,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
-
-            item {
-                SettingsGroup(title = stringResource(R.string.settings_section_general)) {
-                    SettingsSwitchRow(
-                        icon = Icons.Rounded.ContentPaste,
-                        title = stringResource(R.string.settings_clipboard_detect),
-                        subtitle = stringResource(R.string.settings_clipboard_detect_desc),
-                        checked = preferences.clipboardAutoDetect,
-                        onCheckedChange = onClipboardDetectChange
-                    )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
-
-            item {
-                SettingsGroup(title = stringResource(R.string.settings_section_updates)) {
-                    SettingsSwitchRow(
-                        icon = Icons.Rounded.Tune,
-                        title = stringResource(R.string.settings_auto_check),
-                        subtitle = stringResource(R.string.settings_auto_check_desc),
-                        checked = preferences.autoCheckUpdates,
-                        onCheckedChange = onAutoCheckUpdatesChange
-                    )
-                    GroupDivider()
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                enabled = updateState !is UpdateState.Checking,
-                                onClick = onCheckUpdatesClick
-                            )
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                            .testTag("settings_check_updates_row")
-                    ) {
-                        SettingIconBadge(
-                            icon = if (updateState is UpdateState.UpToDate) {
-                                Icons.Rounded.CheckCircle
-                            } else {
-                                Icons.Rounded.SystemUpdate
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_check_updates),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val versionSuffix = " · v${BuildConfig.VERSION_NAME}"
-                            val statusText = when (updateState) {
-                                UpdateState.Checking -> stringResource(R.string.update_checking)
-                                UpdateState.UpToDate -> stringResource(R.string.update_up_to_date) + versionSuffix
-                                UpdateState.Unavailable -> stringResource(R.string.update_unavailable)
-                                is UpdateState.Error -> stringResource(updateState.messageResId)
-                                is UpdateState.Available -> stringResource(
-                                    R.string.update_available_version,
-                                    updateState.info.versionName
-                                )
-                                else -> stringResource(
-                                    R.string.settings_current_version,
-                                    "v${BuildConfig.VERSION_NAME}"
-                                )
-                            }
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = when (updateState) {
-                                    is UpdateState.Error -> MaterialTheme.colorScheme.error
-                                    UpdateState.UpToDate -> MaterialTheme.colorScheme.secondary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        if (updateState is UpdateState.Checking) {
-                            Box(
-                                modifier = Modifier.size(40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.5.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = onCheckUpdatesClick,
-                                shape = RoundedCornerShape(100.dp),
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                modifier = Modifier.testTag("settings_check_updates_button")
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_check_short),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                SettingsGroup(title = stringResource(R.string.settings_section_about)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isUpdatingEngine, onClick = onUpdateEngineClick)
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                            .testTag("settings_update_engine_row")
-                    ) {
-                        SettingIconBadge(icon = Icons.Rounded.Memory)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_about_engine),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val engineSub = when {
-                                isUpdatingEngine -> stringResource(R.string.status_updating_engine)
-                                !isEngineReady -> stringResource(R.string.settings_about_engine_loading)
-                                !engineVersion.isNullOrBlank() ->
-                                    "${stringResource(R.string.settings_about_engine_ready)} · $engineVersion"
-                                else -> stringResource(R.string.settings_about_engine_ready)
-                            }
-                            Text(
-                                text = engineSub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isEngineReady && !isUpdatingEngine) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        if (isUpdatingEngine) {
-                            Box(
-                                modifier = Modifier.size(40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.5.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = onUpdateEngineClick,
-                                shape = RoundedCornerShape(100.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                modifier = Modifier.testTag("settings_update_engine_button")
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_update_short),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                    GroupDivider()
-                    SettingsInfoRow(
-                        icon = Icons.Rounded.Folder,
-                        title = stringResource(R.string.settings_about_storage),
-                        subtitle = stringResource(R.string.settings_about_storage_desc)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsGroup(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 680.dp)
-    ) {
-        Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)
-        )
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column { content() }
-        }
-    }
-}
-
-@Composable
-private fun SettingIconBadge(
-    icon: ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(19.dp)
         )
     }
 }
 
 @Composable
-private fun GroupDivider() {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        modifier = Modifier.padding(horizontal = 16.dp)
-    )
-}
-
-@Composable
-private fun <T> SettingsSelectorBlock(
-    icon: ImageVector,
-    title: String,
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit
+private fun SettingsHubContent(
+    preferences: AppPreferences,
+    tempCacheBytes: Long,
+    onOpenAbout: () -> Unit,
+    onOpenFaq: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onDefaultKindChange: (MediaKind) -> Unit,
+    onAutoCheckUpdatesChange: (Boolean) -> Unit,
+    onClearTempFiles: () -> Unit,
+    onRequestClearHistory: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+    LazyColumn(
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxSize()
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingIconBadge(icon = icon)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // Bold Settings Header
+        item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(4.dp)
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
             ) {
-                options.forEach { (value, label) ->
-                    val isSelected = value == selected
-                    val bg by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color.Transparent
-                        },
-                        label = "segBg"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        label = "segFg"
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(bg)
-                            .clickable { onSelect(value) }
-                            .padding(horizontal = 6.dp)
-                    ) {
+                Text(
+                    text = stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 32.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+        }
+
+        // Identity Card
+        item {
+            GlassCard(
+                onClick = onOpenAbout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .testTag("settings_identity_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    VeloAppBadge(size = 54.dp)
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                color = BadgeAmber,
+                                shape = RoundedCornerShape(100.dp)
+                            ) {
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF1A1405),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = contentColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            text = stringResource(R.string.settings_app_tagline),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SettingsSwitchRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        SettingIconBadge(icon = icon)
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        // Group 1: About & FAQ
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Rounded.Info,
+                        iconBg = BadgeBlue,
+                        title = stringResource(R.string.settings_about_title),
+                        onClick = onOpenAbout,
+                        tag = "settings_about_row"
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        icon = Icons.Rounded.Help,
+                        iconBg = BadgeAmber,
+                        title = stringResource(R.string.settings_faq_title),
+                        onClick = onOpenFaq,
+                        tag = "settings_faq_row"
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                uncheckedBorderColor = MaterialTheme.colorScheme.outline
-            )
-        )
-    }
-}
 
-@Composable
-private fun SettingsInfoRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    accentSubtitle: Boolean = false
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        SettingIconBadge(icon = icon)
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (accentSubtitle) {
-                    MaterialTheme.colorScheme.secondary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        // Group 2: Appearance & Default Mode
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                Column {
+                    val bgModeLabel = when (preferences.backgroundMode) {
+                        AppBackgroundMode.AURORA -> stringResource(R.string.settings_bg_aurora)
+                        AppBackgroundMode.LIGHT -> stringResource(R.string.settings_bg_light)
+                        AppBackgroundMode.PURE_BLACK -> stringResource(R.string.settings_bg_pure_black)
+                    }
+                    SettingsNavRow(
+                        icon = Icons.Rounded.Palette,
+                        iconBg = BadgePink,
+                        title = stringResource(R.string.settings_appearance_title),
+                        trailingText = bgModeLabel,
+                        onClick = onOpenAppearance,
+                        tag = "settings_appearance_row"
+                    )
+                    SettingsDivider()
+                    val defaultModeLabel = if (preferences.defaultKind == MediaKind.AUDIO) {
+                        stringResource(R.string.filter_audio)
+                    } else {
+                        stringResource(R.string.filter_video)
+                    }
+                    SettingsNavRow(
+                        icon = Icons.Rounded.VideoLibrary,
+                        iconBg = BadgeIndigo,
+                        title = stringResource(R.string.settings_default_type),
+                        trailingText = defaultModeLabel,
+                        showChevron = false,
+                        onClick = {
+                            onDefaultKindChange(
+                                if (preferences.defaultKind == MediaKind.VIDEO) MediaKind.AUDIO else MediaKind.VIDEO
+                            )
+                        },
+                        tag = "settings_default_mode_row"
+                    )
+                }
+            }
+        }
+
+        // Group 3: Downloads, Player Settings, Auto-check updates
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Rounded.ArrowCircleDown,
+                        iconBg = BadgeGreen,
+                        title = stringResource(R.string.settings_downloads_title),
+                        trailingText = "${preferences.parallelConnections}x",
+                        onClick = onOpenDownloads,
+                        tag = "settings_downloads_row"
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        icon = Icons.Rounded.PlayCircle,
+                        iconBg = BadgePurple,
+                        title = stringResource(R.string.settings_player_title),
+                        onClick = onOpenPlayer,
+                        tag = "settings_player_row"
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Sync,
+                        iconBg = BadgeCyan,
+                        title = stringResource(R.string.settings_auto_check),
+                        checked = preferences.autoCheckUpdates,
+                        onCheckedChange = onAutoCheckUpdatesChange,
+                        tag = "settings_auto_check_switch"
+                    )
+                }
+            }
+        }
+
+        // Group 4: Storage
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Storage,
+                    iconBg = BadgeBrown,
+                    title = stringResource(R.string.settings_storage_title),
+                    subtitle = stringResource(R.string.settings_about_storage_desc),
+                    showChevron = false,
+                    onClick = {}
+                )
+            }
+        }
+
+        // Group 5: Danger Zone Actions
+        item {
+            val formattedTemp = if (tempCacheBytes > 0L) FormatUtils.formatBytes(tempCacheBytes) else "0 B"
+            GlassCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onClearTempFiles)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("settings_clear_temp_row")
+                    ) {
+                        com.example.ui.components.VeloColoredIconTile(
+                            icon = Icons.Rounded.CleaningServices,
+                            backgroundColor = BadgeRed.copy(alpha = 0.2f),
+                            iconTint = BadgeRed
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = stringResource(R.string.settings_clear_temp, formattedTemp),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = BadgeRed
+                        )
+                    }
+                    SettingsDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onRequestClearHistory)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("settings_clear_history_row")
+                    ) {
+                        com.example.ui.components.VeloColoredIconTile(
+                            icon = Icons.Rounded.DeleteOutline,
+                            backgroundColor = BadgeRed.copy(alpha = 0.2f),
+                            iconTint = BadgeRed
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = stringResource(R.string.settings_clear_history),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = BadgeRed
+                        )
+                    }
+                }
+            }
         }
     }
 }

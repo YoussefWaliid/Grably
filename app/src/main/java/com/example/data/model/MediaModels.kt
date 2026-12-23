@@ -24,6 +24,12 @@ enum class AppThemeMode {
     SYSTEM
 }
 
+enum class AppBackgroundMode {
+    AURORA,
+    LIGHT,
+    PURE_BLACK
+}
+
 enum class LibrarySortMode {
     NEWEST,
     NAME,
@@ -107,11 +113,14 @@ data class LocalMediaItem(
 @Immutable
 data class AppPreferences(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val backgroundMode: AppBackgroundMode = AppBackgroundMode.AURORA,
+    val accentColorId: Int = 0,
     val dynamicColor: Boolean = false,
     val defaultKind: MediaKind = MediaKind.VIDEO,
     val preferredVideoHeight: Int = 720,
     val preferredAudioFormat: String = "mp3",
     val preferredAudioBitrate: Int = 192,
+    val parallelConnections: Int = 6,
     val wifiOnly: Boolean = false,
     val clipboardAutoDetect: Boolean = true,
     val autoCheckUpdates: Boolean = true,

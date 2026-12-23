@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +25,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,31 +42,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.ArrowCircleDown
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.ArrowCircleDown
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,23 +70,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.AppBackgroundMode
 import com.example.data.model.MediaKind
 import com.example.data.model.ParseUiState
+import com.example.ui.components.AuroraBackground
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.UnknownSourcesDialog
 import com.example.ui.components.UpdateAvailableSheet
@@ -98,6 +99,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.LocalVeloAppearance
 import com.example.ui.theme.VeloTheme
 import com.example.ui.viewmodel.MainViewModel
 
@@ -120,8 +122,31 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+            val isLightMode = prefs.backgroundMode == AppBackgroundMode.LIGHT
+            LaunchedEffect(isLightMode) {
+                if (isLightMode) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(
+                            Color.Transparent.toArgb(),
+                            Color.Transparent.toArgb()
+                        ),
+                        navigationBarStyle = SystemBarStyle.light(
+                            Color.Transparent.toArgb(),
+                            Color.Transparent.toArgb()
+                        )
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
+                        navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
+                    )
+                }
+            }
+
             VeloTheme(
                 themeMode = prefs.themeMode,
+                backgroundMode = prefs.backgroundMode,
+                accentColorId = prefs.accentColorId,
                 dynamicColor = prefs.dynamicColor
             ) {
                 VeloRoot(
@@ -164,7 +189,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val tabExtra = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
-        if (tabExtra in TAB_HOME..TAB_LIBRARY) {
+        if (tabExtra in TAB_HOME..TAB_SETTINGS) {
             selectedTabState.intValue = tabExtra
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
@@ -201,11 +226,11 @@ class MainActivity : ComponentActivity() {
         const val TAB_HOME = 0
         const val TAB_DOWNLOADS = 1
         const val TAB_LIBRARY = 2
+        const val TAB_SETTINGS = 3
         const val EXTRA_OPEN_TAB = "extra_open_tab"
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VeloRoot(
     viewModel: MainViewModel,
@@ -219,8 +244,10 @@ private fun VeloRoot(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val appearance = LocalVeloAppearance.current
 
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val tempCacheBytes by viewModel.tempCacheBytes.collectAsStateWithLifecycle()
     val urlInput by viewModel.urlInput.collectAsStateWithLifecycle()
     val clipboardUrl by viewModel.clipboardDetectedUrl.collectAsStateWithLifecycle()
     val parseState by viewModel.parseState.collectAsStateWithLifecycle()
@@ -241,8 +268,6 @@ private fun VeloRoot(
     val engineVersion by viewModel.engineVersion.collectAsStateWithLifecycle()
     val isUpdatingEngine by viewModel.isUpdatingEngine.collectAsStateWithLifecycle()
 
-    var showSettings by remember { mutableStateOf(false) }
-
     val notificationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -256,6 +281,12 @@ private fun VeloRoot(
             if (!granted) {
                 notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == MainActivity.TAB_SETTINGS) {
+            viewModel.refreshTempCacheSize()
         }
     }
 
@@ -293,202 +324,145 @@ private fun VeloRoot(
         return
     }
 
-    if (showSettings) {
-        SettingsScreen(
-            preferences = preferences,
-            isEngineReady = isEngineReady,
-            engineVersion = engineVersion,
-            isUpdatingEngine = isUpdatingEngine,
-            updateState = updateState,
-            onBack = { showSettings = false },
-            onThemeModeChange = viewModel::setThemeMode,
-            onDynamicColorChange = viewModel::setDynamicColor,
-            onDefaultKindChange = viewModel::setDefaultKind,
-            onVideoQualityChange = viewModel::setPreferredVideoHeight,
-            onAudioFormatChange = viewModel::setPreferredAudioFormat,
-            onAudioBitrateChange = viewModel::setPreferredAudioBitrate,
-            onWifiOnlyChange = viewModel::setWifiOnly,
-            onClipboardDetectChange = viewModel::setClipboardAutoDetect,
-            onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
-            onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) },
-            onUpdateEngineClick = { viewModel.updateEngineManually() }
-        )
-        if (showUpdateSheet) {
-            UpdateAvailableSheet(
-                state = updateState,
-                onUpdateNow = viewModel::startUpdateDownload,
-                onInstallReady = viewModel::attemptInstallPendingApk,
-                onDismiss = viewModel::dismissUpdateSheet
-            )
-        }
-        if (showUnknownSourcesDialog) {
-            UnknownSourcesDialog(
-                onOpenSettings = onOpenUnknownSourcesSettings,
-                onDismiss = viewModel::dismissUnknownSourcesDialog
-            )
-        }
-        return
-    }
+    AuroraBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
-
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = when (selectedTab) {
-                                    MainActivity.TAB_DOWNLOADS -> stringResource(R.string.downloads_title)
-                                    MainActivity.TAB_LIBRARY -> stringResource(R.string.library_title)
-                                    else -> stringResource(R.string.app_name)
-                                },
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                containerColor = Color.Transparent,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        MiniPlayerBar(
+                            state = playbackState,
+                            onOpen = { viewModel.openPlayerScreen() },
+                            onTogglePlay = { viewModel.playerHolder.togglePlayPause() },
+                            onClose = { viewModel.playerHolder.stopAndClear() }
+                        )
+                        if (!useRail) {
+                            VeloBottomBar(
+                                selectedTab = selectedTab,
+                                activeCount = activeCount,
+                                backgroundColor = appearance.bottomBarColor,
+                                borderColor = appearance.glassBorder.copy(alpha = if (appearance.isDark) 0.35f else 0.7f),
+                                onSelectTab = onSelectTab
                             )
-                            if (selectedTab == MainActivity.TAB_HOME) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                            }
                         }
-                    },
-                    actions = {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = CircleShape,
-                            modifier = Modifier.padding(end = 12.dp)
-                        ) {
-                            IconButton(
-                                onClick = { showSettings = true },
-                                modifier = Modifier.testTag("top_bar_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = stringResource(R.string.nav_settings),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
-                )
-            },
-            bottomBar = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    }
+                }
+            ) { innerPadding ->
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    MiniPlayerBar(
-                        state = playbackState,
-                        onOpen = { viewModel.openPlayerScreen() },
-                        onTogglePlay = { viewModel.playerHolder.togglePlayPause() },
-                        onClose = { viewModel.playerHolder.stopAndClear() }
-                    )
-                    if (!useRail) {
-                        VeloFloatingNavBar(
+                    if (useRail) {
+                        VeloNavigationRail(
                             selectedTab = selectedTab,
                             activeCount = activeCount,
                             onSelectTab = onSelectTab
                         )
                     }
-                }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useRail) {
-                    VeloNavigationRail(
-                        selectedTab = selectedTab,
-                        activeCount = activeCount,
-                        onSelectTab = onSelectTab
-                    )
-                }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    AnimatedContent(
-                        targetState = selectedTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "tabTransition"
-                    ) { tab ->
-                        when (tab) {
-                            MainActivity.TAB_HOME -> HomeScreen(
-                                urlInput = urlInput,
-                                clipboardUrl = clipboardUrl,
-                                parseState = parseState,
-                                recentDownloads = allDownloads,
-                                onUrlChange = viewModel::onUrlInputChange,
-                                onClearUrl = viewModel::clearUrlInput,
-                                onFetch = { viewModel.fetchMediaInfo() },
-                                onAcceptClipboard = viewModel::acceptClipboardUrl,
-                                onDismissClipboard = viewModel::dismissClipboardBanner,
-                                onViewAllDownloads = { onSelectTab(MainActivity.TAB_DOWNLOADS) },
-                                onOpenCompleted = viewModel::playCompletedDownload
-                            )
-                            MainActivity.TAB_DOWNLOADS -> DownloadsScreen(
-                                downloads = filteredDownloads,
-                                activeFilter = downloadsFilter,
-                                onFilterChange = viewModel::setDownloadsFilter,
-                                onPause = viewModel::pauseDownload,
-                                onResume = viewModel::resumeDownload,
-                                onCancel = viewModel::cancelDownload,
-                                onRetry = viewModel::retryDownload,
-                                onPlay = viewModel::playCompletedDownload,
-                                onShare = { entity ->
-                                    val uri = entity.savedUri ?: return@DownloadsScreen
-                                    val mime = if (entity.mediaKind == MediaKind.AUDIO) "audio/*" else "video/*"
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent.createChooser(
-                                                viewModel.createShareIntent(uri, mime),
-                                                entity.title
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "tabTransition"
+                        ) { tab ->
+                            when (tab) {
+                                MainActivity.TAB_HOME -> HomeScreen(
+                                    urlInput = urlInput,
+                                    clipboardUrl = clipboardUrl,
+                                    parseState = parseState,
+                                    recentDownloads = allDownloads,
+                                    onUrlChange = viewModel::onUrlInputChange,
+                                    onClearUrl = viewModel::clearUrlInput,
+                                    onFetch = { viewModel.fetchMediaInfo() },
+                                    onAcceptClipboard = viewModel::acceptClipboardUrl,
+                                    onDismissClipboard = viewModel::dismissClipboardBanner,
+                                    onViewAllDownloads = { onSelectTab(MainActivity.TAB_DOWNLOADS) },
+                                    onOpenCompleted = viewModel::playCompletedDownload
+                                )
+                                MainActivity.TAB_DOWNLOADS -> DownloadsScreen(
+                                    downloads = filteredDownloads,
+                                    activeFilter = downloadsFilter,
+                                    onFilterChange = viewModel::setDownloadsFilter,
+                                    onPause = viewModel::pauseDownload,
+                                    onResume = viewModel::resumeDownload,
+                                    onCancel = viewModel::cancelDownload,
+                                    onRetry = viewModel::retryDownload,
+                                    onPlay = viewModel::playCompletedDownload,
+                                    onShare = { entity ->
+                                        val uri = entity.savedUri ?: return@DownloadsScreen
+                                        val mime = if (entity.mediaKind == MediaKind.AUDIO) "audio/*" else "video/*"
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(
+                                                    viewModel.createShareIntent(uri, mime),
+                                                    entity.title
+                                                )
                                             )
-                                        )
-                                    }
-                                },
-                                onDelete = { entity -> viewModel.deleteDownloadRecord(entity, deleteFile = false) },
-                                onClearCompleted = viewModel::clearCompletedDownloads
-                            )
-                            else -> LibraryScreen(
-                                items = libraryItems,
-                                query = libraryQuery,
-                                kindFilter = libraryKindFilter,
-                                sortMode = librarySortMode,
-                                onQueryChange = viewModel::setLibraryQuery,
-                                onKindFilterChange = viewModel::setLibraryKindFilter,
-                                onSortChange = viewModel::setLibrarySortMode,
-                                onRefresh = viewModel::refreshLibrary,
-                                onPlay = viewModel::playMediaItem,
-                                onShare = { item ->
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent.createChooser(
-                                                viewModel.createShareIntent(item.contentUri, item.mimeType),
-                                                item.title
+                                        }
+                                    },
+                                    onDelete = { entity -> viewModel.deleteDownloadRecord(entity, deleteFile = false) },
+                                    onClearCompleted = viewModel::clearCompletedDownloads
+                                )
+                                MainActivity.TAB_LIBRARY -> LibraryScreen(
+                                    items = libraryItems,
+                                    query = libraryQuery,
+                                    kindFilter = libraryKindFilter,
+                                    sortMode = librarySortMode,
+                                    onQueryChange = viewModel::setLibraryQuery,
+                                    onKindFilterChange = viewModel::setLibraryKindFilter,
+                                    onSortChange = viewModel::setLibrarySortMode,
+                                    onRefresh = viewModel::refreshLibrary,
+                                    onPlay = viewModel::playMediaItem,
+                                    onShare = { item ->
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(
+                                                    viewModel.createShareIntent(item.contentUri, item.mimeType),
+                                                    item.title
+                                                )
                                             )
-                                        )
-                                    }
-                                },
-                                onDelete = viewModel::deleteLibraryItem
-                            )
+                                        }
+                                    },
+                                    onDelete = viewModel::deleteLibraryItem
+                                )
+                                else -> SettingsScreen(
+                                    preferences = preferences,
+                                    tempCacheBytes = tempCacheBytes,
+                                    isEngineReady = isEngineReady,
+                                    engineVersion = engineVersion,
+                                    isUpdatingEngine = isUpdatingEngine,
+                                    updateState = updateState,
+                                    onBackgroundModeChange = viewModel::setBackgroundMode,
+                                    onAccentColorChange = viewModel::setAccentColorId,
+                                    onDefaultKindChange = viewModel::setDefaultKind,
+                                    onVideoQualityChange = viewModel::setPreferredVideoHeight,
+                                    onAudioFormatChange = viewModel::setPreferredAudioFormat,
+                                    onAudioBitrateChange = viewModel::setPreferredAudioBitrate,
+                                    onParallelConnectionsChange = viewModel::setParallelConnections,
+                                    onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
+                                    onWifiOnlyChange = viewModel::setWifiOnly,
+                                    onClipboardDetectChange = viewModel::setClipboardAutoDetect,
+                                    onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
+                                    onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) },
+                                    onUpdateEngineClick = { viewModel.updateEngineManually() },
+                                    onClearTempFiles = { viewModel.clearTempFiles() },
+                                    onClearHistory = { viewModel.clearAllDownloadHistory() },
+                                    onRefreshTempSize = { viewModel.refreshTempCacheSize() }
+                                )
+                            }
                         }
                     }
                 }
@@ -527,69 +501,73 @@ private fun VeloRoot(
 }
 
 @Composable
-private fun VeloFloatingNavBar(
+private fun VeloBottomBar(
     selectedTab: Int,
     activeCount: Int,
+    backgroundColor: Color,
+    borderColor: Color,
     onSelectTab: (Int) -> Unit
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .background(backgroundColor)
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(28.dp),
-            shadowElevation = 10.dp,
-            tonalElevation = 4.dp,
-            modifier = Modifier.fillMaxWidth()
+        HorizontalDivider(thickness = 0.7.dp, color = borderColor)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(64.dp)
+                .padding(horizontal = 4.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(6.dp)
-            ) {
-                FloatingNavItem(
-                    label = stringResource(R.string.nav_home),
-                    selected = selectedTab == MainActivity.TAB_HOME,
-                    selectedIcon = Icons.Rounded.Home,
-                    unselectedIcon = Icons.Outlined.Home,
-                    badgeCount = 0,
-                    onClick = { onSelectTab(MainActivity.TAB_HOME) },
-                    tag = "nav_home",
-                    modifier = Modifier.weight(1f)
-                )
-                FloatingNavItem(
-                    label = stringResource(R.string.nav_downloads),
-                    selected = selectedTab == MainActivity.TAB_DOWNLOADS,
-                    selectedIcon = Icons.Rounded.ArrowDownward,
-                    unselectedIcon = Icons.Outlined.ArrowDownward,
-                    badgeCount = activeCount,
-                    onClick = { onSelectTab(MainActivity.TAB_DOWNLOADS) },
-                    tag = "nav_downloads",
-                    modifier = Modifier.weight(1f)
-                )
-                FloatingNavItem(
-                    label = stringResource(R.string.nav_library),
-                    selected = selectedTab == MainActivity.TAB_LIBRARY,
-                    selectedIcon = Icons.Rounded.PlayCircle,
-                    unselectedIcon = Icons.Outlined.PlayCircle,
-                    badgeCount = 0,
-                    onClick = { onSelectTab(MainActivity.TAB_LIBRARY) },
-                    tag = "nav_library",
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            FlatBottomNavItem(
+                label = stringResource(R.string.nav_add),
+                selected = selectedTab == MainActivity.TAB_HOME,
+                selectedIcon = Icons.Rounded.AddCircle,
+                unselectedIcon = Icons.Outlined.AddCircleOutline,
+                badgeCount = 0,
+                onClick = { onSelectTab(MainActivity.TAB_HOME) },
+                tag = "nav_home",
+                modifier = Modifier.weight(1f)
+            )
+            FlatBottomNavItem(
+                label = stringResource(R.string.nav_downloads),
+                selected = selectedTab == MainActivity.TAB_DOWNLOADS,
+                selectedIcon = Icons.Rounded.ArrowCircleDown,
+                unselectedIcon = Icons.Outlined.ArrowCircleDown,
+                badgeCount = activeCount,
+                onClick = { onSelectTab(MainActivity.TAB_DOWNLOADS) },
+                tag = "nav_downloads",
+                modifier = Modifier.weight(1f)
+            )
+            FlatBottomNavItem(
+                label = stringResource(R.string.nav_files),
+                selected = selectedTab == MainActivity.TAB_LIBRARY,
+                selectedIcon = Icons.Rounded.Folder,
+                unselectedIcon = Icons.Outlined.Folder,
+                badgeCount = 0,
+                onClick = { onSelectTab(MainActivity.TAB_LIBRARY) },
+                tag = "nav_library",
+                modifier = Modifier.weight(1f)
+            )
+            FlatBottomNavItem(
+                label = stringResource(R.string.nav_settings),
+                selected = selectedTab == MainActivity.TAB_SETTINGS,
+                selectedIcon = Icons.Rounded.Settings,
+                unselectedIcon = Icons.Outlined.Settings,
+                badgeCount = 0,
+                onClick = { onSelectTab(MainActivity.TAB_SETTINGS) },
+                tag = "nav_settings",
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
 
 @Composable
-private fun FloatingNavItem(
+private fun FlatBottomNavItem(
     label: String,
     selected: Boolean,
     selectedIcon: ImageVector,
@@ -599,72 +577,61 @@ private fun FloatingNavItem(
     tag: String,
     modifier: Modifier = Modifier
 ) {
-    val bg by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        label = "navPillBg"
+    val activeColor = LocalVeloAppearance.current.accent.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+    val tint by animateColorAsState(
+        targetValue = if (selected) activeColor else inactiveColor,
+        label = "flatNavTint"
     )
-    val contentTint by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        label = "navPillFg"
-    )
+    val interactionSource = remember { MutableInteractionSource() }
 
-    Box(
-        contentAlignment = Alignment.Center,
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .height(58.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = false, radius = 28.dp),
+                onClick = onClick
+            )
             .testTag(tag)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 6.dp)
-        ) {
-            if (badgeCount > 0 && !selected) {
-                BadgedBox(
-                    badge = {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) { Text(badgeCount.toString()) }
-                    }
-                ) {
-                    Icon(
-                        imageVector = unselectedIcon,
-                        contentDescription = label,
-                        tint = contentTint,
-                        modifier = Modifier.size(21.dp)
-                    )
+        if (badgeCount > 0) {
+            BadgedBox(
+                badge = {
+                    Badge(
+                        containerColor = activeColor,
+                        contentColor = LocalVeloAppearance.current.accent.onPrimary
+                    ) { Text(badgeCount.toString()) }
                 }
-            } else {
+            ) {
                 Icon(
                     imageVector = if (selected) selectedIcon else unselectedIcon,
                     contentDescription = label,
-                    tint = contentTint,
-                    modifier = Modifier.size(21.dp)
+                    tint = tint,
+                    modifier = Modifier.size(25.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = contentTint,
-                maxLines = 1,
-                softWrap = false
+        } else {
+            Icon(
+                imageVector = if (selected) selectedIcon else unselectedIcon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(25.dp)
             )
         }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = tint,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -674,8 +641,9 @@ private fun VeloNavigationRail(
     activeCount: Int,
     onSelectTab: (Int) -> Unit
 ) {
+    val appearance = LocalVeloAppearance.current
     NavigationRail(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = appearance.bottomBarColor.copy(alpha = 0.85f),
         modifier = Modifier.fillMaxHeight()
     ) {
         Spacer(modifier = Modifier.width(8.dp))
@@ -684,11 +652,11 @@ private fun VeloNavigationRail(
             onClick = { onSelectTab(MainActivity.TAB_HOME) },
             icon = {
                 Icon(
-                    imageVector = if (selectedTab == MainActivity.TAB_HOME) Icons.Rounded.Home else Icons.Outlined.Home,
-                    contentDescription = stringResource(R.string.nav_home)
+                    imageVector = if (selectedTab == MainActivity.TAB_HOME) Icons.Rounded.AddCircle else Icons.Outlined.AddCircleOutline,
+                    contentDescription = stringResource(R.string.nav_add)
                 )
             },
-            label = { Text(stringResource(R.string.nav_home)) }
+            label = { Text(stringResource(R.string.nav_add)) }
         )
         NavigationRailItem(
             selected = selectedTab == MainActivity.TAB_DOWNLOADS,
@@ -702,7 +670,7 @@ private fun VeloNavigationRail(
                     }
                 ) {
                     Icon(
-                        imageVector = if (selectedTab == MainActivity.TAB_DOWNLOADS) Icons.Rounded.ArrowDownward else Icons.Outlined.ArrowDownward,
+                        imageVector = if (selectedTab == MainActivity.TAB_DOWNLOADS) Icons.Rounded.ArrowCircleDown else Icons.Outlined.ArrowCircleDown,
                         contentDescription = stringResource(R.string.nav_downloads)
                     )
                 }
@@ -714,11 +682,22 @@ private fun VeloNavigationRail(
             onClick = { onSelectTab(MainActivity.TAB_LIBRARY) },
             icon = {
                 Icon(
-                    imageVector = if (selectedTab == MainActivity.TAB_LIBRARY) Icons.Rounded.PlayCircle else Icons.Outlined.PlayCircle,
-                    contentDescription = stringResource(R.string.nav_library)
+                    imageVector = if (selectedTab == MainActivity.TAB_LIBRARY) Icons.Rounded.Folder else Icons.Outlined.Folder,
+                    contentDescription = stringResource(R.string.nav_files)
                 )
             },
-            label = { Text(stringResource(R.string.nav_library)) }
+            label = { Text(stringResource(R.string.nav_files)) }
+        )
+        NavigationRailItem(
+            selected = selectedTab == MainActivity.TAB_SETTINGS,
+            onClick = { onSelectTab(MainActivity.TAB_SETTINGS) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == MainActivity.TAB_SETTINGS) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.nav_settings)
+                )
+            },
+            label = { Text(stringResource(R.string.nav_settings)) }
         )
     }
 }
